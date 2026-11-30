@@ -71,7 +71,7 @@ struct MenuBarMenu: View {
             .disabled(!model.installed || model.busy)
         if !model.library.single {
             Menu("Aller sur") {
-                ForEach(servers, id: \.id) { server in
+                FavoritesFirst(items: servers, id: \.id, favorite: { model.isFavorite(installed: $0.id) }) { server in
                     Toggle(server.name, isOn: Binding(get: { model.currentID == server.id },
                                                       set: { _ in model.changeNow(server.id) }))
                 }
@@ -80,7 +80,7 @@ struct MenuBarMenu: View {
         }
         // Tous les serveurs de la liste, même hors rotation
         Menu(model.library.single ? "Se connecter à" : "Rester sur un serveur") {
-            ForEach(model.library.servers) { server in
+            FavoritesFirst(items: model.library.servers, id: \.id, favorite: \.favorite) { server in
                 Toggle(server.name, isOn: Binding(
                     get: { model.singleRunning && model.connectedServer == server.id },
                     set: { if $0 { model.connectOnly(server) } }))

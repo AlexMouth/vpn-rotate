@@ -3,6 +3,7 @@
 Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les fichiers `.conf` de votre fournisseur) à intervalle régulier.
 
 - Import de vos fichiers `.conf` et choix des serveurs de la rotation
+- Favoris et pays : serveurs filtrés ou regroupés par pays, et rotation limitée en un clic aux favoris, à un continent ou à un pays (2 serveurs au minimum, puis changements à appliquer). Le pays vient du nom du serveur. Les favoris passent en premier dans les menus, sans changer l'ordre de la rotation
 - Mode « Serveur unique » : le VPN reste sur le serveur choisi, sans rotation, et s'y reconnecte si le tunnel tombe ou si le serveur ne répond plus
 - Recherche du serveur le plus rapide à répondre : l'application mesure le temps de réponse (ping) de chaque serveur, VPN arrêté. Ce n'est pas une mesure du débit, et certains serveurs ne répondent pas au ping alors qu'ils fonctionnent
 - Serveur qui ne répond plus : détecté en quelques minutes, puis passage au suivant sans attendre la prochaine rotation. Si aucun ne répond (Internet coupé par exemple), le tunnel reste en place et le VPN reprend tout seul

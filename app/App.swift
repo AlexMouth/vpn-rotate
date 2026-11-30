@@ -469,7 +469,7 @@ struct DashboardView: View {
     private func singleMenu(compact: Bool = false) -> some View {
         let chosen = model.library.selected.first
         return Menu {
-            ForEach(model.library.servers) { server in
+            FavoritesFirst(items: model.library.servers, id: \.id, favorite: \.favorite) { server in
                 Button {
                     if model.installed { model.connectOnly(server) } else { model.library.singleServer = server.id }
                 } label: {
@@ -532,7 +532,8 @@ struct DashboardView: View {
                 singleMenu(compact: compact)
             } else if !model.pending && !model.activeNames.isEmpty {
                 Menu {
-                    ForEach(model.activeNames.keys.sorted(), id: \.self) { id in
+                    FavoritesFirst(items: model.activeNames.keys.sorted(), id: \.self,
+                                   favorite: { model.isFavorite(installed: $0) }) { id in
                         Button { model.changeNow(id) } label: {
                             let name = model.activeNames[id] ?? id
                             Text([countryCode(in: name).map(flag), name].compactMap { $0 }.joined(separator: " "))
@@ -747,6 +748,11 @@ struct ServersView: View {
     @EnvironmentObject var model: Model
     @StateObject private var dropping = Box(false)
     @StateObject private var removal = Box<Server?>(nil)
+    @StateObject private var filter = Box(ServerGroup.all)
+    /// Pays gardés pendant qu'un nom est modifié : la ligne ne doit pas changer de place
+    @StateObject private var frozen = Box<[UUID: String]>([:])
+    @FocusState private var editing: UUID?
+    @AppStorage("groupByCountry") private var byCountry = false
     let add: () -> Void
 
     var body: some View {
@@ -784,11 +790,15 @@ struct ServersView: View {
         } isTargeted: { dropping.value = $0 }
         .toolbar {
             ToolbarItemGroup {
-                Menu {
-                    Button("Tout cocher") { setAll(true) }
-                    Button("Tout décocher") { setAll(false) }
-                } label: { Label("Options", systemImage: "ellipsis.circle") }
-                    .disabled(model.library.single)
+                Menu { displayChoices } label: {
+                    Label("Affichage", systemImage: groups.existing(filter.value) == .all
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .disabled(model.library.servers.isEmpty)
+                .help("Filtrer les serveurs ou les regrouper par pays")
+                Menu { rotationChoices } label: { Label("Choisir la rotation", systemImage: "checklist") }
+                    .disabled(model.library.single || model.library.servers.isEmpty)
+                    .help("Choisir les serveurs de la rotation : favoris, continent ou pays")
                 if model.measuring {
                     ProgressView().controlSize(.small)
                         .help("Mesure des temps de réponse…")
@@ -817,28 +827,144 @@ struct ServersView: View {
     private var list: some View {
         let fastest = model.fastest
         let best = Set(fastest.map(\.id))
+        let groups = groups
+        let filter = groups.existing(filter.value)
+        let shown = groups.members(filter)
+        // Les positions affichées sont celles de la liste complète : on peut la réordonner
+        let movable = filter == .all && !byCountry
         return List {
             if let date = model.latencyDate {
                 Section { summary(fastest, date) }
             }
-            Section {
-                ForEach($model.library.servers) { $server in
-                    row($server, fastest: best.contains(server.id))
+            if filter != .all {
+                Section {
+                    HStack {
+                        Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                            .foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                        groupHeader(filter.title, shown)
+                        Button("Tout afficher") { self.filter.value = .all }
+                    }
                 }
-                .onMove { model.library.servers.move(fromOffsets: $0, toOffset: $1) }
-            } header: {
-                Text(model.library.single ? "Serveur unique, sans rotation"
-                     : "\(model.enabledCount) sur \(model.library.servers.count) dans la rotation")
-            } footer: {
-                Text(model.library.single
-                     ? "Le VPN reste sur le serveur où vous vous connectez. Cliquez sur un nom pour le renommer."
-                     : model.pending
-                     ? "Appliquez les changements pour pouvoir choisir un serveur."
-                     : "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer.")
-                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if byCountry {
+                let visible = ServerGroups(shown, frozen: groups.places)
+                let countries = visible.countries
+                ForEach(countries, id: \.self) { country in
+                    let members = visible.members(country)
+                    Section {
+                        ForEach(members) { row($0, fastest: best.contains($0.id), movable: false) }
+                    } header: {
+                        groupHeader(country.title, members)
+                    } footer: {
+                        if country == countries.last { footer(movable: false) }
+                    }
+                }
+            } else {
+                Section {
+                    ForEach(shown) { row($0, fastest: best.contains($0.id), movable: movable) }
+                        .onMove(perform: movable ? { model.library.servers.move(fromOffsets: $0, toOffset: $1) } : nil)
+                } header: {
+                    if filter == .all {
+                        Text(model.library.single ? "Serveur unique, sans rotation"
+                             : "\(model.enabledCount) sur \(model.library.servers.count) dans la rotation")
+                    }
+                } footer: {
+                    footer(movable: movable)
+                }
             }
         }
         .listStyle(.inset)
+        // Une liste neuve pour chaque présentation : macOS gère mal le passage de l'une à l'autre.
+        // Renommer un serveur ne la change pas : le champ en cours de modification reste en place.
+        .id([AnyHashable(byCountry), AnyHashable(filter)])
+        .onChange(of: editing) { _, server in
+            frozen.value = server == nil ? [:] : ServerGroups(model.library.servers).places
+        }
+    }
+
+    private var groups: ServerGroups { ServerGroups(model.library.servers, frozen: frozen.value) }
+
+    private func footer(movable: Bool) -> some View {
+        Text(model.library.single
+             ? "Le VPN reste sur le serveur où vous vous connectez. Cliquez sur un nom pour le renommer."
+             : model.pending
+             ? "Appliquez les changements pour pouvoir choisir un serveur."
+             : movable
+             ? "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer."
+             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. "
+                + "Pour changer l'ordre, affichez tous les serveurs sans les regrouper par pays.")
+            .font(.callout).foregroundStyle(.secondary)
+    }
+
+    /// Nom du groupe affiché, avec le choix de ses serveurs pour la rotation
+    private func groupHeader(_ title: String, _ members: [Server]) -> some View {
+        let enabled = members.filter(\.enabled).count
+        return HStack {
+            Text(title)
+            Spacer()
+            if model.library.single {
+                Text("\(members.count)").monospacedDigit()
+                    .accessibilityLabel("\(members.count) serveur\(members.count > 1 ? "s" : "")")
+            } else {
+                Menu("\(enabled) sur \(members.count) dans la rotation") {
+                    Button("Tout ajouter à la rotation") { model.library.setRotation(members, .add) }
+                        .disabled(enabled == members.count)
+                    Button("Tout retirer de la rotation") { model.library.setRotation(members, .remove) }
+                        .disabled(enabled == 0)
+                    Divider()
+                    Button("Utiliser seulement ces serveurs") { model.library.setRotation(members, .only) }
+                        .disabled(members.count < 2)
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("\(title) : \(enabled) sur \(members.count) dans la rotation")
+            }
+        }
+    }
+
+    /// Ne change que l'affichage, jamais la rotation
+    @ViewBuilder private var displayChoices: some View {
+        let groups = groups
+        Picker("Afficher", selection: Binding(get: { groups.existing(filter.value) },
+                                              set: { filter.value = $0 })) {
+            Text(ServerGroup.all.title).tag(ServerGroup.all)
+            if groups.hasFavorites { Text(ServerGroup.favorites.title).tag(ServerGroup.favorites) }
+            if !groups.continents.isEmpty {
+                Section("Continents") { ForEach(groups.continents, id: \.self) { Text($0.title).tag($0) } }
+            }
+            Section("Pays") { ForEach(groups.countries, id: \.self) { Text($0.title).tag($0) } }
+        }
+        .pickerStyle(.inline).labelsHidden()
+        Divider()
+        Toggle("Regrouper par pays", isOn: $byCountry)
+    }
+
+    /// Serveurs de la rotation. Comme les autres réglages, rien ne change avant de les appliquer.
+    @ViewBuilder private var rotationChoices: some View {
+        // Pays à jour, même si un nom est en cours de modification
+        let groups = ServerGroups(model.library.servers)
+        Button("Tout cocher") { model.library.setRotation(groups.servers, .only) }
+        Button("Tout décocher") { model.library.setRotation([], .only) }
+        Section("Utiliser seulement") {
+            onlyButton(.favorites, groups)
+            ForEach(groups.continents, id: \.self) { onlyButton($0, groups) }
+            Menu("Un pays") { ForEach(groups.countries, id: \.self) { onlyButton($0, groups) } }
+        }
+    }
+
+    /// Une rotation demande au moins 2 serveurs
+    private func onlyButton(_ group: ServerGroup, _ groups: ServerGroups) -> some View {
+        let members = groups.members(group)
+        return Button("\(group.title) (\(members.count))") { model.library.setRotation(members, .only) }
+            .disabled(members.count < 2)
+    }
+
+    /// Retrouvé par son identifiant : la ligne affichée n'a pas toujours la même position dans la liste
+    private func binding(_ server: Server) -> Binding<Server> {
+        Binding(get: { model.library.servers.first { $0.id == server.id } ?? server },
+                set: { new in
+                    guard let index = model.library.servers.firstIndex(where: { $0.id == server.id }) else { return }
+                    model.library.servers[index] = new
+                })
     }
 
     /// Résultat de la dernière mesure. Rien n'est changé sans un clic.
@@ -907,18 +1033,22 @@ struct ServersView: View {
         }
     }
 
-    private func row(_ binding: Binding<Server>, fastest: Bool) -> some View {
-        let server = binding.wrappedValue
+    private func row(_ server: Server, fastest: Bool, movable: Bool) -> some View {
+        let binding = binding(server)
         let id = activeID(server)
         let single = model.library.single
         let connected = model.connectedServer == server.id
         let dimmed = !single && !server.enabled
         return HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+            if movable {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
             FlagBadge(name: server.name).opacity(dimmed ? 0.4 : 1)
             VStack(alignment: .leading, spacing: 2) {
                 TextField("Nom", text: binding.name)
                     .textFieldStyle(.plain).font(.body.weight(.medium))
+                    .focused($editing, equals: server.id)
+                    .onSubmit { editing = nil }
                     .foregroundStyle(dimmed ? .secondary : .primary)
                 let detail = subtitle(server)
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
@@ -939,6 +1069,14 @@ struct ServersView: View {
                     .toggleStyle(.switch).controlSize(.small).labelsHidden()
                     .help(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation")
             }
+            Button { binding.wrappedValue.favorite.toggle() } label: {
+                Image(systemName: server.favorite ? "star.fill" : "star")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(server.favorite ? Color.yellow : Color.secondary)
+            .help(server.favorite ? "Retirer des favoris" : "Ajouter aux favoris")
+            .accessibilityLabel(server.favorite ? "Retirer \(server.name) des favoris"
+                                : "Ajouter \(server.name) aux favoris")
             Button { removal.value = server } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless).foregroundStyle(.secondary)
                 .help("Retirer de l'application")
@@ -954,6 +1092,9 @@ struct ServersView: View {
                 Button(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation") {
                     binding.wrappedValue.enabled.toggle()
                 }
+            }
+            Button(server.favorite ? "Retirer des favoris" : "Ajouter aux favoris") {
+                binding.wrappedValue.favorite.toggle()
             }
             Divider()
             Button("Retirer de l'application…", role: .destructive) { removal.value = server }
@@ -973,10 +1114,6 @@ struct ServersView: View {
         if let position { state = model.library.random ? "Dans la rotation" : "N° \(position + 1) dans la rotation" }
         else { state = "Hors rotation" }
         return [country, state].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private func setAll(_ value: Bool) {
-        for index in model.library.servers.indices { model.library.servers[index].enabled = value }
     }
 
     /// Identifiant installé du serveur, seulement si la rotation correspond à la liste affichée
@@ -1127,7 +1264,9 @@ struct SettingsPage: View {
                     if model.library.selected.isEmpty {
                         Text("Choisir…").tag(model.library.singleServer)
                     }
-                    ForEach(model.library.servers) { Text($0.name).tag(UUID?.some($0.id)) }
+                    FavoritesFirst(items: model.library.servers, id: \.id, favorite: \.favorite) {
+                        Text($0.name).tag(UUID?.some($0.id))
+                    }
                 }
             }
         }

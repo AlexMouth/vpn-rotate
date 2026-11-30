@@ -18,7 +18,20 @@ struct Server: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var enabled = true
+    /// Pour retrouver le serveur plus vite : sans effet sur le VPN
+    var favorite = false
     var file: String { "\(id.uuidString).conf" }
+}
+
+extension Server {
+    // Sans ceci, une liste enregistrée avant l'ajout d'un champ serait illisible, donc perdue
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+    }
 }
 
 struct Library: Codable, Equatable {
@@ -57,6 +70,7 @@ struct Library: Codable, Equatable {
             result.random = false
         } else {
             result.singleServer = nil
+            for index in result.servers.indices { result.servers[index].favorite = false }
         }
         return result
     }
@@ -394,10 +408,18 @@ final class Model: ObservableObject {
     var singleRunning: Bool { installed && interval == 0 }
 
     /// Serveur connecté, retrouvé par son rang dans ce qui a été installé
-    var connectedServer: UUID? {
-        guard let currentID, let rank = Int(currentID.dropFirst(3)),
+    var connectedServer: UUID? { currentID.flatMap(installedServer) }
+
+    /// Serveur installé sous cet identifiant (vpn01, vpn02…)
+    private func installedServer(_ id: String) -> UUID? {
+        guard let rank = Int(id.dropFirst(3)),
               let servers = applied?.selected, servers.indices.contains(rank - 1) else { return nil }
         return servers[rank - 1].id
+    }
+
+    func isFavorite(installed id: String) -> Bool {
+        guard let server = installedServer(id) else { return false }
+        return library.servers.contains { $0.id == server && $0.favorite }
     }
 
     // MARK: Bibliothèque
