@@ -2,8 +2,9 @@
 # Actions privilégiées de VPN Rotation. Installé par install.sh dans un dossier
 # réservé à l'administrateur ; l'application le lance par sudo, sans mot de passe.
 # Tout ce qu'il reçoit vient donc d'un programme non privilégié : à contrôler.
-#   control.sh apply <dossier> <secondes> <sequential|random> [on|off]
-#     (dernier argument : blocage hors VPN, activé par défaut)
+#   control.sh apply <dossier> <secondes> <sequential|random|fixed> [on|off]
+#     (fixed : un seul serveur, sans rotation ;
+#     dernier argument : blocage hors VPN, activé par défaut)
 #   control.sh now [vpnNN]
 #   control.sh stop
 #   control.sh uninstall
@@ -53,7 +54,7 @@ load() {
     launchctl bootstrap system "${1:-$PLIST}" 2>/dev/null && return 0
     sleep 0.5
   done
-  die "Impossible de démarrer la rotation (launchctl)."
+  die "Impossible de démarrer le service (launchctl)."
 }
 
 down_all() {
@@ -126,7 +127,7 @@ case "$1" in
   apply)
     src="$2"; seconds="$3"; order="$4"; killswitch="${5:-on}"
     [[ "$seconds" =~ ^[1-9][0-9]{1,6}$ ]] && [ "$seconds" -ge 60 ] || die "Intervalle invalide."
-    [ "$order" = sequential ] || [ "$order" = random ] || die "Ordre invalide."
+    [[ "$order" =~ ^(sequential|random|fixed)$ ]] || die "Ordre invalide."
     [ "$killswitch" = on ] || [ "$killswitch" = off ] || die "Réglage de blocage invalide."
     command -v wg-quick >/dev/null || die "WireGuard manquant : réinstallez l'application."
 
@@ -146,7 +147,14 @@ case "$1" in
       fi
       count=$((count + 1))
     done
-    [ "$count" -ge 2 ] || { rm -rf "${new:?}"; die "Sélectionne au moins 2 serveurs."; }
+    if [ "$order" = fixed ]; then
+      [ "$count" -eq 1 ] || { rm -rf "${new:?}"; die "Choisissez un seul serveur."; }
+      # Pas de changement : seulement une vérification du tunnel chaque minute
+      seconds=60 rotation=0
+    else
+      [ "$count" -ge 2 ] || { rm -rf "${new:?}"; die "Choisissez au moins 2 serveurs."; }
+      rotation=$seconds
+    fi
 
     mkdir -p "$(dirname "$LOG")"
     unload
@@ -171,7 +179,8 @@ case "$1" in
     read_user "$src/ids.tsv" | awk -F '\t' -v OFS='\t' \
       'NF == 2 && $1 ~ /^vpn[0-9][0-9]$/ && $2 ~ /^[0-9A-Fa-f-]+$/ { print $1, $2 }' \
       > "$SHARE/ids.tsv"
-    echo "$seconds" > "$SHARE/interval"
+    # 0 : serveur unique, sans rotation
+    echo "$rotation" > "$SHARE/interval"
     chmod 644 "$SHARE/names.tsv" "$SHARE/ids.tsv" "$SHARE/interval"
     cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -208,10 +217,13 @@ EOF
     load "$STATSPLIST"
     ;;
   now)
-    [ -f "$PLIST" ] || die "Rotation non installée."
+    [ -f "$PLIST" ] || die "Service non installé."
     if [ -n "$2" ]; then
       [[ "$2" =~ ^vpn[0-9][0-9]$ ]] || die "Serveur invalide."
       echo "$2" > "$DIR/next"
+    elif [ "$(cat "$DIR/order" 2>/dev/null)" = fixed ]; then
+      # Sa présence suffit à reconnecter un tunnel encore actif
+      : > "$DIR/next"
     fi
     # Recharger relance le script et remet le minuteur à zéro
     unload
@@ -222,9 +234,9 @@ EOF
     unload_stats
     down_all
     killswitch_off >> "$LOG" || true
-    # Sans le plist, la rotation ne repart pas au redémarrage
+    # Sans le plist, le VPN ne repart pas au redémarrage
     rm -f "$PLIST" "$STATSPLIST"
-    echo "$(date '+%F %T') rotation arrêtée" >> "$LOG"
+    echo "$(date '+%F %T') VPN arrêté" >> "$LOG"
     sleep 3
     if [ -d "$SHARE" ]; then diagnostic >> "$LOG"; fi
     ;;

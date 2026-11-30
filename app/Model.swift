@@ -27,6 +27,10 @@ struct Library: Codable, Equatable {
     var random = false
     /// Bloque le trafic hors du tunnel (pare-feu pf)
     var killSwitch = true
+    /// Reste sur un seul serveur, sans rotation
+    var single = false
+    /// Serveur de ce mode, gardé quand on repasse en rotation
+    var singleServer: UUID?
 
     init() {}
 
@@ -37,6 +41,24 @@ struct Library: Codable, Equatable {
         minutes = try c.decodeIfPresent(Int.self, forKey: .minutes) ?? 30
         random = try c.decodeIfPresent(Bool.self, forKey: .random) ?? false
         killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? true
+        single = try c.decodeIfPresent(Bool.self, forKey: .single) ?? false
+        singleServer = try c.decodeIfPresent(UUID.self, forKey: .singleServer)
+    }
+
+    /// Serveurs à installer, dans l'ordre : vpn01, vpn02…
+    var selected: [Server] { servers.filter { single ? $0.id == singleServer : $0.enabled } }
+
+    /// Seulement ce qui change le service : le reste n'a pas besoin d'être appliqué
+    var service: Library {
+        var result = self
+        if single {
+            result.servers = selected.map { Server(id: $0.id, name: $0.name) }
+            result.minutes = 30
+            result.random = false
+        } else {
+            result.singleServer = nil
+        }
+        return result
     }
 }
 
@@ -67,7 +89,7 @@ struct HistoryEntry {
     let sent: Int64
 }
 
-/// Identifiant des heures passées sans la rotation, à côté de ceux des serveurs
+/// Identifiant des heures passées sans le VPN, à côté de ceux des serveurs
 let offlineID = "offline"
 
 struct Sample: Identifiable {
@@ -201,6 +223,7 @@ final class Model: ObservableObject {
     @Published var currentID: String?
     @Published var interface: String?
     @Published var lastChange: Date?
+    /// Durée entre deux changements ; 0 : serveur unique, sans rotation
     @Published var interval: TimeInterval = 1800
     @Published var activeNames: [String: String] = [:]
     @Published var log: [String] = []
@@ -214,9 +237,10 @@ final class Model: ObservableObject {
     @Published private(set) var offline: [HistoryEntry] = []
     @Published var ip: IPInfo?
     @Published var ipError = false
-    /// Serveur actif au moment où l'adresse affichée a été relevée (nil : hors VPN)
-    @Published private(set) var ipServer: String?
-    /// Dernière position relevée rotation arrêtée ("latitude,longitude"), pour la carte
+    /// Connexion pendant laquelle l'adresse affichée a été relevée (nil : hors VPN).
+    /// Pas l'identifiant du serveur : un serveur unique s'appelle toujours vpn01.
+    @Published private(set) var ipChange: Date?
+    /// Dernière position relevée VPN arrêté ("latitude,longitude"), pour la carte
     @Published private(set) var homeLocation = UserDefaults.standard.string(forKey: "homeLocation") {
         didSet { cachedCircuit = nil }
     }
@@ -323,7 +347,19 @@ final class Model: ObservableObject {
 
     var currentName: String? { currentID.map { activeNames[$0] ?? $0 } }
     var enabledCount: Int { library.servers.filter(\.enabled).count }
-    var pending: Bool { installed && applied != library }
+    var pending: Bool { installed && applied?.service != library.service }
+    /// Assez de serveurs choisis pour le mode demandé
+    var canStart: Bool { library.selected.count >= (library.single ? 1 : 2) }
+    var startHint: String { library.single ? "Choisissez un serveur" : "Cochez au moins 2 serveurs" }
+    /// Le service installé reste sur un seul serveur, même si un autre mode attend d'être appliqué
+    var singleRunning: Bool { installed && interval == 0 }
+
+    /// Serveur connecté, retrouvé par son rang dans ce qui a été installé
+    var connectedServer: UUID? {
+        guard let currentID, let rank = Int(currentID.dropFirst(3)),
+              let servers = applied?.selected, servers.indices.contains(rank - 1) else { return nil }
+        return servers[rank - 1].id
+    }
 
     // MARK: Bibliothèque
 
@@ -377,9 +413,9 @@ final class Model: ObservableObject {
     // MARK: Actions administrateur
 
     func apply() {
-        let selected = library.servers.filter(\.enabled)
-        guard (2...99).contains(selected.count) else {
-            message = "Sélectionnez entre 2 et 99 serveurs."
+        let selected = library.selected
+        guard canStart, selected.count <= 99 else {
+            message = canStart ? "99 serveurs au maximum dans la rotation." : startHint + "."
             return
         }
         let stage = folder.appendingPathComponent("stage")
@@ -404,7 +440,8 @@ final class Model: ObservableObject {
             return
         }
         let snapshot = library
-        run(["apply", stage.path, String(snapshot.minutes * 60), snapshot.random ? "random" : "sequential",
+        let order = snapshot.single ? "fixed" : snapshot.random ? "random" : "sequential"
+        run(["apply", stage.path, String(snapshot.minutes * 60), order,
              snapshot.killSwitch ? "on" : "off"]) {
             self.applied = snapshot
             self.write(snapshot, to: "applied.json")
@@ -413,8 +450,31 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Passe d'un mode à l'autre, sans l'appliquer
+    func setSingle(_ single: Bool) {
+        var new = library
+        new.single = single
+        if single, new.selected.isEmpty {
+            let servers = new.servers
+            new.singleServer = (servers.first { $0.id == connectedServer } ?? servers.first(where: \.enabled)
+                ?? servers.first)?.id
+        }
+        library = new
+    }
+
+    /// Se connecte à ce serveur et y reste. Seul lui est installé : en changer
+    /// demande d'appliquer à nouveau, pas seulement `now`.
+    func connectOnly(_ server: Server) {
+        var new = library
+        new.single = true
+        new.singleServer = server.id
+        library = new
+        apply()
+    }
+
+    /// Serveur suivant ou choisi ; en serveur unique, reconnecte le même
     func changeNow(_ id: String? = nil) {
-        // Après une mise à jour, la rotation doit d'abord être réappliquée
+        // Après une mise à jour, les réglages doivent d'abord être réappliqués
         if scriptsOutdated { apply() } else { run(["now"] + (id.map { [$0] } ?? [])) }
     }
     func stop() { run(["stop"]) }
@@ -631,17 +691,22 @@ final class Model: ObservableObject {
             downSince = nil
         } else if line.hasPrefix("serveur injoignable : ") {
             let name = String(line.dropFirst("serveur injoignable : ".count))
-            if alerts {
+            // Serveur unique : l'échec qui suit suffit
+            if alerts, interval > 0 {
                 notifier.post("Serveur injoignable", "\(name) ne répond pas : passage au serveur suivant.",
                               id: "unreachable-\(name)")
             }
         } else if line.hasPrefix("ÉCHEC : aucun serveur joignable") {
+            let single = interval == 0
+            // Serveur unique : un nouvel essai chaque minute, une seule alerte
+            let repeated = single && failed
             failed = true
-            if alerts {
-                notifier.post("Aucun serveur joignable",
-                              line.contains("trafic bloqué")
-                                  ? "Internet est bloqué pour protéger votre adresse. Vérifiez votre connexion ou arrêtez la rotation."
-                                  : "Le VPN est coupé : votre vraie adresse est visible.",
+            if alerts, !repeated {
+                notifier.post(single ? "Serveur injoignable" : "Aucun serveur joignable",
+                              (line.contains("trafic bloqué")
+                                  ? "Internet est bloqué pour protéger votre adresse. Vérifiez votre connexion ou arrêtez le VPN."
+                                  : "Le VPN est coupé : votre vraie adresse est visible.")
+                                  + (single ? " Nouvel essai chaque minute." : ""),
                               id: "state", sound: true)
             }
         } else if line.hasPrefix("ÉCHEC : ") {
@@ -650,6 +715,8 @@ final class Model: ObservableObject {
                 notifier.post("Problème détecté", detail.prefix(1).uppercased() + detail.dropFirst(),
                               id: "failure-\(detail)", sound: true)
             }
+        } else if line == "VPN arrêté" {
+            failed = false
         }
     }
 
@@ -672,8 +739,8 @@ final class Model: ObservableObject {
         guard notifier.alerts else { return }
         notifier.post("VPN coupé",
                       applied?.killSwitch ?? true
-                          ? "Le tunnel est tombé. Internet reste bloqué jusqu'au prochain serveur."
-                          : "Le tunnel est tombé : votre vraie adresse est visible jusqu'au prochain serveur.",
+                          ? "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion."
+                          : "Le tunnel est tombé : votre vraie adresse est visible jusqu'à la reconnexion.",
                       id: "state", sound: true)
     }
 
@@ -904,7 +971,7 @@ final class Model: ObservableObject {
             // Réponse obtenue pendant un changement : on ne sait pas par où elle est passée
             guard server == currentID, change == lastChange else { return }
             assign(\.ip, info)
-            assign(\.ipServer, server)
+            assign(\.ipChange, change)
             assign(\.ipError, false)
             if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location {
                 serverLocations[name] = location

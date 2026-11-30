@@ -58,28 +58,39 @@ struct MenuBarMenu: View {
             Text("IP \(ip.ip)" + ([ip.city, ip.country].compactMap { $0 }.isEmpty ? ""
                 : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", ")))
         }
-        if model.currentID != nil, let last = model.lastChange {
+        if model.currentID != nil, model.interval > 0, let last = model.lastChange {
             Text("Prochain changement vers \(last.addingTimeInterval(model.interval).formatted(date: .omitted, time: .shortened))")
         }
 
         Divider()
 
-        Button("Changer de serveur maintenant") { model.changeNow() }
+        Button(model.singleRunning ? "Reconnecter" : "Changer de serveur maintenant") { model.changeNow() }
             .disabled(!model.installed || model.busy)
-        Menu("Aller sur") {
-            ForEach(servers, id: \.id) { server in
-                Toggle(server.name, isOn: Binding(get: { model.currentID == server.id },
-                                                  set: { _ in model.changeNow(server.id) }))
+        if !model.library.single {
+            Menu("Aller sur") {
+                ForEach(servers, id: \.id) { server in
+                    Toggle(server.name, isOn: Binding(get: { model.currentID == server.id },
+                                                      set: { _ in model.changeNow(server.id) }))
+                }
+            }
+            .disabled(!model.installed || model.busy || servers.isEmpty)
+        }
+        // Tous les serveurs de la liste, même hors rotation
+        Menu(model.library.single ? "Se connecter à" : "Rester sur un serveur") {
+            ForEach(model.library.servers) { server in
+                Toggle(server.name, isOn: Binding(
+                    get: { model.singleRunning && model.connectedServer == server.id },
+                    set: { if $0 { model.connectOnly(server) } }))
             }
         }
-        .disabled(!model.installed || model.busy || servers.isEmpty)
+        .disabled(model.busy || !model.hasWireGuard || model.library.servers.isEmpty)
 
         Divider()
 
         if model.installed {
-            Button("Arrêter la rotation") { model.stop() }.disabled(model.busy)
+            Button("Arrêter le VPN") { model.stop() }.disabled(model.busy)
         } else {
-            Button("Démarrer la rotation") { model.apply() }.disabled(!model.canApply)
+            Button(model.library.single ? "Démarrer le VPN" : "Démarrer la rotation") { model.apply() }.disabled(!model.canApply)
         }
 
         Divider()

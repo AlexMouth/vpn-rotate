@@ -105,7 +105,8 @@ func visits(inLog text: String) -> [Visit] {
     var result: [Visit] = []
     var stopped = false
     for line in text.split(separator: "\n") {
-        if line.hasSuffix(" rotation arrêtée") {
+        // "rotation arrêtée" : journaux écrits jusqu'à la version 2.6
+        if line.hasSuffix(" VPN arrêté") || line.hasSuffix(" rotation arrêtée") {
             guard !stopped, !result.isEmpty, let date = format.date(from: String(line.prefix(19))) else { continue }
             result[result.count - 1].end = date
             stopped = true
@@ -305,7 +306,7 @@ struct CircuitCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(running ? "Circuit de la rotation en cours" : "Circuit de la dernière rotation")
+                Text(running ? "Circuit en cours" : "Dernier circuit")
                     .font(.headline)
                 Spacer()
                 if selection != nil {
@@ -316,7 +317,7 @@ struct CircuitCard: View {
                 }
             }
             if circuit.visits.isEmpty {
-                Text("Aucun serveur visité pour l'instant. Le circuit se dessine dès que la rotation démarre.")
+                Text("Aucun serveur visité pour l'instant. Le circuit se dessine dès que le VPN démarre.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 ScrollViewReader { proxy in

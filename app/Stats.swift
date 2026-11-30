@@ -256,7 +256,7 @@ struct StatsPage: View {
             ContentUnavailableView("Pas encore de statistiques", systemImage: "chart.bar",
                 description: Text(model.statsEnabled
                     ? "Le premier relevé arrive en moins d'une minute après la connexion."
-                    : "Démarrez la rotation ou réappliquez-la pour commencer à les enregistrer."))
+                    : "Démarrez le VPN ou réappliquez les réglages pour commencer à les enregistrer."))
         } else {
             // Liste réunie une seule fois par affichage
             let entries = entries
@@ -339,7 +339,7 @@ struct StatsPage: View {
     }
 
     private var notice: some View {
-        Label("Le détail par période commence au prochain relevé, une fois la rotation démarrée avec cette version. Les cumuls plus anciens restent visibles dans « Depuis le début ».",
+        Label("Le détail par période commence au prochain relevé, une fois le VPN démarré avec cette version. Les cumuls plus anciens restent visibles dans « Depuis le début ».",
               systemImage: "info.circle")
             .font(.callout)
             .statCard()
@@ -690,7 +690,7 @@ struct StatsPage: View {
             "Détail par période depuis le "
                 + $0.formatted(Date.FormatStyle(locale: french).day().month(.wide).year()) + ". "
         } ?? ""
-        let vpn = "VPN : actualisé chaque minute pendant la rotation, même quand l'application est fermée."
+        let vpn = "VPN : actualisé chaque minute tant que le VPN tourne, même quand l'application est fermée."
         let outside = "Hors VPN : compté seulement quand l'application est ouverte, réseau local compris."
         switch coverage.value {
         case .all: return since + vpn + " " + outside

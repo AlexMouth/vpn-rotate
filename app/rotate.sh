@@ -1,5 +1,6 @@
 #!/bin/bash
 # Coupe le tunnel actif et monte le serveur suivant (lancé par launchd en root).
+# Serveur unique : lancé chaque minute, ne reconnecte que si le tunnel est tombé.
 umask 022
 
 ROOT=""
@@ -37,6 +38,23 @@ if [ "$count" -eq 0 ]; then
   exit 1
 fi
 
+last=$(cat "$DIR/index" 2>/dev/null || echo -1)
+order=$(cat "$DIR/order" 2>/dev/null || echo sequential)
+
+# Vrai si le tunnel noté dans l'état existe et répond encore
+tunnel_up() {
+  local id iface
+  [ -f "$SHARE/status" ] || return 1
+  IFS=$'\t' read -r id iface _ < "$SHARE/status" || return 1
+  [ -n "$iface" ] && [ "$(cat "$RUN/$id.name" 2>/dev/null)" = "$iface" ] || return 1
+  wg show "$iface" >/dev/null 2>&1
+}
+
+# Serveur unique : on n'y touche pas, sauf reconnexion demandée depuis l'application
+if [ "$order" = fixed ] && [ ! -f "$DIR/next" ] && tunnel_up; then
+  exit 0
+fi
+
 # Compte la fin de la session avant de couper
 record_stats || true
 
@@ -56,9 +74,6 @@ rm -f "$SHARE/status"
 unblock_ipv6
 restore_dns
 backup_dns
-
-last=$(cat "$DIR/index" 2>/dev/null || echo -1)
-order=$(cat "$DIR/order" 2>/dev/null || echo sequential)
 
 # Liste des serveurs à essayer, dans l'ordre
 queue=()
@@ -112,7 +127,7 @@ for index in "${queue[@]}"; do
 done
 
 if killswitch_enabled; then
-  say "ÉCHEC : aucun serveur joignable, trafic bloqué jusqu'à l'arrêt de la rotation" >&2
+  say "ÉCHEC : aucun serveur joignable, trafic bloqué jusqu'à l'arrêt du VPN" >&2
 else
   say "ÉCHEC : aucun serveur joignable, VPN coupé" >&2
 fi

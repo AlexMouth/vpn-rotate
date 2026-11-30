@@ -3,7 +3,8 @@
 Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les fichiers `.conf` de votre fournisseur) à intervalle régulier.
 
 - Import de vos fichiers `.conf` et choix des serveurs de la rotation
-- Carte du monde : position actuelle et circuit de la rotation, avec cartes et commandes en Liquid Glass
+- Mode « Serveur unique » : le VPN reste sur le serveur choisi, sans rotation, et s'y reconnecte si le tunnel tombe
+- Carte du monde : position actuelle et circuit des serveurs visités, avec cartes et commandes en Liquid Glass
 - Débit en direct, statistiques par serveur et hors VPN
 - Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe
 - Notifications : serveur injoignable, tunnel tombé, VPN rétabli, et en option chaque changement de serveur (tant que l'application est ouverte)
@@ -22,9 +23,9 @@ Configuration requise : Mac Apple Silicon (arm64) sous **macOS 27 ou plus récen
 1. Décompressez le zip et glissez **VPN Rotate** dans le dossier Applications.
 2. Ouvrez-la. L'application n'est pas notariée par Apple : macOS la bloque la première fois. Allez dans **Réglages Système → Confidentialité et sécurité**, puis cliquez sur **Ouvrir quand même**.
 3. À l'installation, le mot de passe administrateur est demandé une fois (il peut l'être à nouveau après une mise à jour).
-4. Ajoutez au moins deux fichiers `.conf`, puis démarrez la rotation. Quittez d'abord toute autre application VPN.
+4. Ajoutez au moins deux fichiers `.conf`, puis démarrez la rotation. Pour rester sur un seul serveur, choisissez **Serveur unique** (un fichier suffit). Quittez d'abord toute autre application VPN.
 
-La rotation continue quand l'application est fermée : utilisez **Arrêter** pour couper le VPN.
+Le VPN continue quand l'application est fermée : utilisez **Arrêter** pour couper le VPN.
 
 Ne publiez jamais vos fichiers `.conf` : ils contiennent vos clés privées.
 

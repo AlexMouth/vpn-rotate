@@ -85,7 +85,7 @@ enum VPNState {
         switch self {
         case .connected: "Connecté"
         case .noTunnel: "Aucun tunnel actif"
-        case .off: "Rotation arrêtée"
+        case .off: "VPN arrêté"
         }
     }
 }
@@ -106,10 +106,10 @@ struct StatusIcon: View {
     }
 }
 
-/// État résumé de la rotation, partagé par la barre latérale et l'accueil
+/// État résumé du VPN, partagé par la barre latérale et l'accueil
 extension Model {
     var state: VPNState { currentID != nil ? .connected : installed ? .noTunnel : .off }
-    var canApply: Bool { !busy && hasWireGuard && enabledCount >= 2 && (!installed || pending) }
+    var canApply: Bool { !busy && hasWireGuard && canStart && (!installed || pending) }
 }
 
 // MARK: - Carte
@@ -208,7 +208,7 @@ struct HomeDot: View {
             .background(Color.gray.gradient, in: Circle())
             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-            .help("Votre position, relevée la dernière fois rotation arrêtée")
+            .help("Votre position, relevée la dernière fois que le VPN était arrêté")
             .accessibilityLabel("Votre position")
     }
 }
@@ -226,7 +226,7 @@ struct DashboardView: View {
     private var coordinate: CLLocationCoordinate2D? { CLLocationCoordinate2D(model.ip?.loc) }
 
     /// Faux le temps que l'adresse du nouveau serveur soit relevée
-    private var located: Bool { model.ipServer == model.currentID }
+    private var located: Bool { model.ipChange == model.lastChange }
 
     /// Position hors VPN, montrée seulement quand le serveur est ailleurs
     private var home: CLLocationCoordinate2D? {
@@ -377,11 +377,51 @@ struct DashboardView: View {
                     addressLine
                 }
                 Spacer(minLength: 8)
-                if model.installed, let last = model.lastChange { Countdown(live: model.live, since: last, interval: model.interval) }
+                if model.installed, model.interval > 0, let last = model.lastChange {
+                    Countdown(live: model.live, since: last, interval: model.interval)
+                }
             }
+            modeRow
             actions
         }
         .floatingCard()
+    }
+
+    private var modeRow: some View {
+        HStack(spacing: 10) {
+            Picker("Mode de connexion", selection: Binding(get: { model.library.single },
+                                                           set: { model.setSingle($0) })) {
+                Text("Rotation").tag(false)
+                Text("Serveur unique").tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .disabled(model.busy)
+            Text(model.library.single ? "Reste sur le même serveur"
+                 : "\(model.enabledCount) serveurs · toutes les \(model.library.minutes) min")
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+
+    /// Serveur unique : s'y connecte tout de suite si le VPN tourne, sinon le choisit seulement
+    private var singleMenu: some View {
+        let chosen = model.library.selected.first
+        return Menu {
+            ForEach(model.library.servers) { server in
+                Button {
+                    if model.installed { model.connectOnly(server) } else { model.library.singleServer = server.id }
+                } label: {
+                    Text([countryCode(in: server.name).map(flag), server.name].compactMap { $0 }.joined(separator: " "))
+                }
+                .disabled(model.installed
+                          ? !model.hasWireGuard || (model.singleRunning && server.id == model.connectedServer)
+                          : server.id == chosen?.id)
+            }
+        } label: {
+            Label(model.installed ? "Choisir un serveur" : chosen?.name ?? "Choisir un serveur",
+                  systemImage: "list.bullet").lineLimit(1)
+        }
+        .frame(maxWidth: 240, alignment: .leading)
+        .fixedSize(horizontal: model.installed || chosen == nil, vertical: false)
     }
 
     private var place: String? {
@@ -413,11 +453,17 @@ struct DashboardView: View {
     @ViewBuilder private var actions: some View {
         HStack(spacing: 10) {
             if model.installed {
-                Button { model.changeNow() } label: { Label("Serveur suivant", systemImage: "forward.fill") }
-                    .glassProminentButton()
-                    .keyboardShortcut("r")
-                    .help("Changer de serveur maintenant (⌘R)")
-                if !model.pending && !model.activeNames.isEmpty {
+                Button { model.changeNow() } label: {
+                    model.singleRunning ? Label("Reconnecter", systemImage: "arrow.clockwise")
+                        : Label("Serveur suivant", systemImage: "forward.fill")
+                }
+                .glassProminentButton()
+                .keyboardShortcut("r")
+                .help(model.singleRunning ? "Couper puis relancer la connexion à ce serveur (⌘R)"
+                      : "Changer de serveur maintenant (⌘R)")
+                if model.library.single {
+                    singleMenu
+                } else if !model.pending && !model.activeNames.isEmpty {
                     Menu {
                         ForEach(model.activeNames.keys.sorted(), id: \.self) { id in
                             Button { model.changeNow(id) } label: {
@@ -432,17 +478,21 @@ struct DashboardView: View {
                 Spacer()
                 Button(role: .destructive) { model.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }
                     .glassButton()
-                    .help("Arrêter la rotation et couper le VPN")
-            } else if model.enabledCount >= 2 {
-                Button { model.apply() } label: { Label("Démarrer la rotation", systemImage: "play.fill") }
-                    .glassProminentButton()
-                    .disabled(!model.canApply)
-                Text("\(model.enabledCount) serveurs · toutes les \(model.library.minutes) min. Quittez d'abord toute autre application VPN.")
+                    .help("Couper le VPN")
+            } else if model.canStart || (model.library.single && !model.library.servers.isEmpty) {
+                Button { model.apply() } label: {
+                    Label(model.library.single ? "Se connecter" : "Démarrer la rotation", systemImage: "play.fill")
+                }
+                .glassProminentButton()
+                .disabled(!model.canApply)
+                if model.library.single { singleMenu }
+                Text("Quittez d'abord toute autre application VPN.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 Button(action: showServers) { Label("Ajouter des serveurs", systemImage: "plus") }
                     .glassProminentButton()
-                Text("Cochez au moins 2 serveurs pour démarrer la rotation.")
+                Text(model.library.single ? "Ajoutez un serveur pour démarrer le VPN."
+                     : "Cochez au moins 2 serveurs pour démarrer la rotation.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -646,6 +696,7 @@ struct ServersView: View {
                     Button("Tout cocher") { setAll(true) }
                     Button("Tout décocher") { setAll(false) }
                 } label: { Label("Options", systemImage: "ellipsis.circle") }
+                    .disabled(model.library.single)
                 Button(action: add) { Label("Ajouter", systemImage: "plus") }
                     .help("Ajouter des fichiers .conf (⌘O)")
             }
@@ -668,9 +719,12 @@ struct ServersView: View {
                 }
                 .onMove { model.library.servers.move(fromOffsets: $0, toOffset: $1) }
             } header: {
-                Text("\(model.enabledCount) sur \(model.library.servers.count) dans la rotation")
+                Text(model.library.single ? "Serveur unique, sans rotation"
+                     : "\(model.enabledCount) sur \(model.library.servers.count) dans la rotation")
             } footer: {
-                Text(model.pending
+                Text(model.library.single
+                     ? "Le VPN reste sur le serveur où vous vous connectez. Cliquez sur un nom pour le renommer."
+                     : model.pending
                      ? "Appliquez les changements pour pouvoir choisir un serveur."
                      : "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -682,26 +736,34 @@ struct ServersView: View {
     private func row(_ binding: Binding<Server>) -> some View {
         let server = binding.wrappedValue
         let id = activeID(server)
-        let connected = id != nil && id == model.currentID
+        let single = model.library.single
+        let connected = model.connectedServer == server.id
+        let dimmed = !single && !server.enabled
         return HStack(spacing: 12) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
-            FlagBadge(name: server.name).opacity(server.enabled ? 1 : 0.4)
+            FlagBadge(name: server.name).opacity(dimmed ? 0.4 : 1)
             VStack(alignment: .leading, spacing: 2) {
                 TextField("Nom", text: binding.name)
                     .textFieldStyle(.plain).font(.body.weight(.medium))
-                    .foregroundStyle(server.enabled ? .primary : .secondary)
-                Text(subtitle(server)).font(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(dimmed ? .secondary : .primary)
+                let detail = subtitle(server)
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
             if connected {
                 Label("Connecté", systemImage: VPNState.connected.symbol)
                     .font(.callout.weight(.semibold)).foregroundStyle(.green)
+            } else if single {
+                Button("Se connecter") { model.connectOnly(server) }.disabled(!canConnect)
             } else if let id {
                 Button("Se connecter") { model.changeNow(id) }.disabled(model.busy)
+                    .help("Jusqu'au prochain changement")
             }
-            Toggle("Dans la rotation", isOn: binding.enabled)
-                .toggleStyle(.switch).controlSize(.small).labelsHidden()
-                .help(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation")
+            if !single {
+                Toggle("Dans la rotation", isOn: binding.enabled)
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                    .help(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation")
+            }
             Button { removal.value = server } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless).foregroundStyle(.secondary)
                 .help("Retirer de l'application")
@@ -709,17 +771,28 @@ struct ServersView: View {
         }
         .padding(.vertical, 6)
         .contextMenu {
-            if let id, !connected { Button("Se connecter") { model.changeNow(id) }.disabled(model.busy) }
-            Button(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation") {
-                binding.wrappedValue.enabled.toggle()
+            if single {
+                if !connected { Button("Se connecter") { model.connectOnly(server) }.disabled(!canConnect) }
+            } else {
+                if let id, !connected { Button("Se connecter") { model.changeNow(id) }.disabled(model.busy) }
+                Button("Rester sur ce serveur") { model.connectOnly(server) }.disabled(!canConnect)
+                Button(server.enabled ? "Retirer de la rotation" : "Ajouter à la rotation") {
+                    binding.wrappedValue.enabled.toggle()
+                }
             }
             Divider()
             Button("Retirer de l'application…", role: .destructive) { removal.value = server }
         }
     }
 
+    private var canConnect: Bool { !model.busy && model.hasWireGuard }
+
     private func subtitle(_ server: Server) -> String {
         let country = countryCode(in: server.name).map(countryName)
+        if model.library.single {
+            return [country, server.id == model.library.singleServer ? "Serveur choisi" : nil]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
         let position = model.library.servers.filter(\.enabled).firstIndex { $0.id == server.id }
         let state: String
         if let position { state = model.library.random ? "Dans la rotation" : "N° \(position + 1) dans la rotation" }
@@ -733,7 +806,7 @@ struct ServersView: View {
 
     /// Identifiant installé du serveur, seulement si la rotation correspond à la liste affichée
     private func activeID(_ server: Server) -> String? {
-        guard model.installed, !model.pending,
+        guard model.installed, !model.pending, !model.library.single,
               let index = model.library.servers.filter(\.enabled).firstIndex(where: { $0.id == server.id })
         else { return nil }
         return String(format: "vpn%02d", index + 1)
@@ -833,8 +906,11 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                frequency
-                order
+                mode
+                if !model.library.single {
+                    frequency
+                    order
+                }
                 killSwitch
                 notifications
                 menuBarCard
@@ -846,10 +922,32 @@ struct SettingsPage: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .confirmationDialog("Désinstaller le service de rotation ?", isPresented: $confirmUninstall.value) {
+        .confirmationDialog("Désinstaller le service VPN ?", isPresented: $confirmUninstall.value) {
             Button("Désinstaller", role: .destructive) { model.uninstall() }
         } message: {
             Text("Le VPN sera coupé.")
+        }
+    }
+
+    private var mode: some View {
+        SettingsCard(symbol: "point.3.connected.trianglepath.dotted", color: .green, title: "Mode de connexion",
+                     subtitle: "Changer régulièrement de serveur, ou rester sur le même.") {
+            HStack(spacing: 10) {
+                tile(!model.library.single, "arrow.triangle.2.circlepath", "Rotation",
+                     "Passe d'un serveur à l'autre, à intervalle régulier.") { model.setSingle(false) }
+                tile(model.library.single, "pin.fill", "Serveur unique",
+                     "Reste sur le serveur choisi. S'il est coupé, seul ce serveur est réessayé.") { model.setSingle(true) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if model.library.single, !model.library.servers.isEmpty {
+                Divider()
+                Picker("Serveur", selection: $model.library.singleServer) {
+                    if model.library.selected.isEmpty {
+                        Text("Choisir…").tag(model.library.singleServer)
+                    }
+                    ForEach(model.library.servers) { Text($0.name).tag(UUID?.some($0.id)) }
+                }
+            }
         }
     }
 
@@ -891,18 +989,18 @@ struct SettingsPage: View {
         SettingsCard(symbol: "arrow.triangle.swap", color: .purple, title: "Ordre des serveurs",
                      subtitle: "Comment le serveur suivant est choisi.") {
             HStack(spacing: 10) {
-                orderTile(false, "list.number", "Dans l'ordre", "Suit votre liste de serveurs, de haut en bas.")
-                orderTile(true, "shuffle", "Aléatoire", "Un autre serveur, tiré au hasard à chaque fois.")
+                tile(!model.library.random, "list.number", "Dans l'ordre",
+                     "Suit votre liste de serveurs, de haut en bas.") { model.library.random = false }
+                tile(model.library.random, "shuffle", "Aléatoire",
+                     "Un autre serveur, tiré au hasard à chaque fois.") { model.library.random = true }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func orderTile(_ random: Bool, _ symbol: String, _ title: String, _ detail: String) -> some View {
-        let selected = model.library.random == random
-        return ChoiceTile(selected: selected) {
-            model.library.random = random
-        } content: {
+    private func tile(_ selected: Bool, _ symbol: String, _ title: String, _ detail: String,
+                      action: @escaping () -> Void) -> some View {
+        ChoiceTile(selected: selected, action: action) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: symbol).font(.title2)
@@ -931,7 +1029,7 @@ struct SettingsPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Bloquer le trafic hors du tunnel")
                     Text(on ? "Si aucun serveur ne répond, Internet reste coupé jusqu'à « Arrêter »."
-                            : "Désactivé : votre vraie adresse peut apparaître quelques secondes à chaque rotation.")
+                            : "Désactivé : votre vraie adresse peut apparaître quelques secondes à chaque connexion, ou si le tunnel tombe.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -983,7 +1081,7 @@ struct SettingsPage: View {
                     Text("Afficher dans la barre des menus")
                     Text(menuBar
                          ? "Fermer la fenêtre garde VPN Rotate ouverte, et ses notifications. Quittez-la depuis ce menu."
-                         : "Fermer la fenêtre quitte VPN Rotate. La rotation, elle, continue.")
+                         : "Fermer la fenêtre quitte VPN Rotate. Le VPN, lui, continue.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1025,7 +1123,7 @@ struct SettingsPage: View {
                             .glassProminentButton()
                             .disabled(updater.busy)
                     }
-                    Text("La rotation continue pendant la mise à jour. Le mot de passe administrateur peut être demandé au prochain démarrage de la rotation.")
+                    Text("Le VPN continue pendant la mise à jour. Le mot de passe administrateur peut être demandé à son prochain démarrage.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1126,7 +1224,7 @@ struct LogEntry {
         if message.contains("ÉCHEC") || message.contains("injoignable") { return ("xmark.octagon.fill", .red) }
         if message.contains(" KO") { return ("exclamationmark.triangle.fill", .orange) }
         if message.hasPrefix("connecté") { return ("checkmark.circle.fill", .green) }
-        if message.hasPrefix("rotation arrêtée") { return ("stop.circle.fill", .secondary) }
+        if message.hasPrefix("VPN arrêté") || message.hasPrefix("rotation arrêtée") { return ("stop.circle.fill", .secondary) }
         return ("info.circle", .secondary)
     }
 
@@ -1270,11 +1368,12 @@ struct SidebarStatus: View {
             if !model.installed {
                 wide("Démarrer", "play.fill") { model.apply() }
                     .buttonStyle(.borderedProminent).disabled(!model.canApply)
-                    .help(model.enabledCount < 2 ? "Cochez au moins 2 serveurs" : "Démarrer la rotation")
+                    .help(!model.canStart ? model.startHint
+                          : model.library.single ? "Se connecter au serveur choisi" : "Démarrer la rotation")
             } else {
                 wide("Arrêter", "stop.fill") { model.stop() }
                     .disabled(model.busy)
-                    .help("Arrêter la rotation et couper le VPN")
+                    .help("Couper le VPN")
             }
         }
         .controlSize(.large)
@@ -1283,6 +1382,7 @@ struct SidebarStatus: View {
 
     private var detail: String? {
         if let name = model.currentName { return name }
+        if model.singleRunning { return "Serveur unique" }
         if model.installed { return "Rotation toutes les \(Int(model.interval / 60)) min" }
         return nil
     }
@@ -1327,16 +1427,16 @@ struct Banners: View {
             }
             if model.installed && !model.pending && (model.scriptsOutdated || !model.statsEnabled) {
                 Banner(symbol: "arrow.down.circle.fill", color: .blue,
-                       text: "Réappliquez la rotation pour installer la mise à jour (brève coupure).") {
+                       text: "Réappliquez les réglages pour installer la mise à jour (brève coupure).") {
                     Button("Mettre à jour") { model.apply() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.busy || !model.hasWireGuard || model.enabledCount < 2)
+                        .disabled(model.busy || !model.hasWireGuard || !model.canStart)
                 }
             }
             if model.pending {
                 Banner(symbol: "arrow.triangle.2.circlepath", color: .orange,
-                       text: model.enabledCount < 2 ? "Cochez au moins 2 serveurs pour appliquer."
-                                                    : "Modifications non appliquées.") {
+                       text: model.canStart ? "Modifications non appliquées."
+                                            : "\(model.startHint) pour appliquer.") {
                     Button("Appliquer") { model.apply() }
                         .buttonStyle(.borderedProminent).disabled(!model.canApply)
                         .keyboardShortcut("s")
