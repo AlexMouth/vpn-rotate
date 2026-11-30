@@ -6,6 +6,9 @@
 #     (fixed : un seul serveur, sans rotation ;
 #     dernier argument : blocage hors VPN, activé par défaut)
 #   control.sh now [vpnNN]
+#     (met aussi fin à la pause)
+#   control.sh pause <5|15|60>
+#     (minutes sans VPN ni blocage ; stats.sh lance ensuite la reprise)
 #   control.sh stop
 #   control.sh uninstall
 set -e
@@ -48,13 +51,17 @@ unload_stats() {
   launchctl bootout "$STATSLABEL" 2>/dev/null || true
 }
 
-load() {
+try_load() {
   # bootout est asynchrone : on réessaie quelques secondes
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    launchctl bootstrap system "${1:-$PLIST}" 2>/dev/null && return 0
+    launchctl bootstrap system "$1" 2>/dev/null && return 0
     sleep 0.5
   done
-  die "Impossible de démarrer le service (launchctl)."
+  return 1
+}
+
+load() {
+  try_load "${1:-$PLIST}" || die "Impossible de démarrer le service (launchctl)."
 }
 
 down_all() {
@@ -176,6 +183,7 @@ case "$1" in
     mkdir -p "$(dirname "$LOG")"
     unload
     unload_stats
+    rm -f "$SHARE/paused"
     # Bloqué avant de couper l'ancien tunnel : rien ne sort jusqu'au suivant
     if [ "$killswitch" = on ]; then
       killswitch_on "" "$new" >> "$LOG" || true
@@ -244,15 +252,56 @@ EOF
       # Sa présence suffit à reconnecter un tunnel encore actif
       : > "$DIR/next"
     fi
+    if [ -e "$SHARE/paused" ]; then
+      # Fichier vidé, donc pause finie : si la reprise échoue ici, stats.sh la
+      # retentera chaque minute
+      : > "$SHARE/paused"
+      rm -f "$DIR/request" "$DIR/alerted"
+      start_resume || die "La reprise n'a pas pu être lancée. Nouvel essai automatique dans une minute."
+      exit 0
+    fi
     # Recharger relance le script et remet le minuteur à zéro
     unload
     # Demande explicite : elle remplace une reconnexion automatique en attente
     rm -f "$DIR/request" "$DIR/alerted"
     load
     ;;
+  pause)
+    [[ "$2" =~ ^(5|15|60)$ ]] || die "Durée de pause invalide."
+    # stats.sh est nécessaire pour reprendre
+    [ -f "$PLIST" ] && [ -f "$STATSPLIST" ] || die "Service non installé."
+    boot=$(boot_session) || true
+    [ -n "$boot" ] || die "Pause impossible : démarrage du Mac non identifié."
+    unload
+    unload_stats
+    now=$(date +%s)
+    end=$((now + $2 * 60))
+    # La reprise est prévue et stats.sh relancé avant de couper : même si la
+    # suite est interrompue, le VPN reprendra
+    if ! { echo "$now $end $boot" > "$SHARE/paused.new" &&
+           chmod 644 "$SHARE/paused.new" &&
+           mv -f "$SHARE/paused.new" "$SHARE/paused" &&
+           try_load "$STATSPLIST"; }; then
+      # Le VPN est relancé, même si une pause était déjà en cours : le fichier
+      # vide demande à rotate.sh ou stats.sh de reprendre
+      rm -f "$SHARE/paused.new"
+      : > "$SHARE/paused" || true
+      try_load "$PLIST" || true
+      try_load "$STATSPLIST" || true
+      die "Pause impossible : la reprise automatique n'a pas pu être préparée."
+    fi
+    rm -f "$DIR/next"
+    down_all || true
+    killswitch_off >> "$LOG" || true
+    # Supprimé par une reprise interrompue juste avant : sans ce fichier, le VPN
+    # ne reprendrait jamais
+    if [ ! -e "$SHARE/paused" ]; then : > "$SHARE/paused"; fi
+    echo "$(date '+%F %T') VPN en pause jusqu'à $(date -r "$end" '+%H:%M')" >> "$LOG"
+    ;;
   stop)
     unload
     unload_stats
+    rm -f "$SHARE/paused"
     down_all
     killswitch_off >> "$LOG" || true
     # Sans le plist, le VPN ne repart pas au redémarrage

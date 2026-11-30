@@ -64,12 +64,13 @@ extension View {
 
 /// Une couleur et un symbole par état, les mêmes partout dans l'application
 enum VPNState {
-    case connected, waiting, noTunnel, off
+    case connected, waiting, paused, noTunnel, off
 
     var color: Color {
         switch self {
         case .connected: .green
         case .waiting: .blue
+        case .paused: .purple
         case .noTunnel: .red
         case .off: .orange
         }
@@ -79,6 +80,7 @@ enum VPNState {
         switch self {
         case .connected: "checkmark.shield.fill"
         case .waiting: "shield.lefthalf.filled"
+        case .paused: "pause.circle.fill"
         case .noTunnel: "exclamationmark.shield.fill"
         case .off: "shield.slash.fill"
         }
@@ -88,6 +90,7 @@ enum VPNState {
         switch self {
         case .connected: "Connecté"
         case .waiting: "En attente de connexion"
+        case .paused: "VPN en pause"
         case .noTunnel: "Aucun tunnel actif"
         case .off: "VPN arrêté"
         }
@@ -113,9 +116,34 @@ struct StatusIcon: View {
 /// État résumé du VPN, partagé par la barre latérale et l'accueil
 extension Model {
     var state: VPNState {
-        currentID != nil ? .connected : waiting != nil ? .waiting : installed ? .noTunnel : .off
+        currentID != nil ? .connected : waiting != nil ? .waiting
+            : !installed ? .off : paused != nil ? .paused : .noTunnel
     }
     var canApply: Bool { !busy && hasWireGuard && canStart && (!installed || pending) }
+
+    /// La reprise dépend du relevé chaque minute : il doit être installé et à jour
+    var canPause: Bool { installed && !busy && statsEnabled && !scriptsOutdated }
+
+    /// Heure de la reprise automatique (nil si le VPN n'est pas en pause)
+    var resumeText: String? {
+        guard let paused else { return nil }
+        return paused.end > Date()
+            ? "Reprise vers \(paused.end.formatted(date: .omitted, time: .shortened))" : "Reprise imminente"
+    }
+}
+
+/// Durées proposées par les menus de pause
+struct PauseChoices: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        Section(model.state == .paused ? "Nouvelle durée, à partir de maintenant"
+                : "Votre vraie adresse sera visible") {
+            Button("5 minutes") { model.pause(minutes: 5) }
+            Button("15 minutes") { model.pause(minutes: 15) }
+            Button("1 heure") { model.pause(minutes: 60) }
+        }
+    }
 }
 
 // MARK: - Carte
@@ -331,6 +359,7 @@ struct DashboardView: View {
         case .connected: "Serveur VPN"
         // Un tunnel partiel laisse passer une partie du trafic : on ne sait pas par où
         case .waiting: "VPN en attente"
+        case .paused: "Vous · VPN en pause"
         case .noTunnel, .off: "Vous · sans VPN"
         }
     }
@@ -396,14 +425,29 @@ struct DashboardView: View {
                     addressLine
                 }
                 Spacer(minLength: 8)
-                if model.installed, model.interval > 0, let last = model.lastChange {
+                if model.state == .paused, let pause = model.paused, pause.end > Date() {
+                    Countdown(live: model.live, since: pause.start, interval: pause.end.timeIntervalSince(pause.start),
+                              event: "Reprise du VPN", help: "Temps avant la reprise du VPN")
+                } else if model.installed, model.interval > 0, let last = model.lastChange {
                     Countdown(live: model.live, since: last, interval: model.interval)
                 }
             }
             modeRow
+            if model.state == .paused, let text = model.resumeText { pauseWarning(text) }
             actions
         }
         .floatingCard()
+    }
+
+    private func pauseWarning(_ resume: String) -> some View {
+        Label {
+            Text("Votre vraie adresse est visible" + (model.applied?.killSwitch ?? true
+                 ? ", et le blocage hors VPN est levé. " : ". ") + resume + ".")
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "eye.fill").foregroundStyle(VPNState.paused.color)
+        }
+        .font(.callout)
     }
 
     private var modeRow: some View {
@@ -422,7 +466,7 @@ struct DashboardView: View {
     }
 
     /// Serveur unique : s'y connecte tout de suite si le VPN tourne, sinon le choisit seulement
-    private var singleMenu: some View {
+    private func singleMenu(compact: Bool = false) -> some View {
         let chosen = model.library.selected.first
         return Menu {
             ForEach(model.library.servers) { server in
@@ -436,7 +480,8 @@ struct DashboardView: View {
                           : server.id == chosen?.id)
             }
         } label: {
-            Label(model.installed ? "Choisir un serveur" : chosen?.name ?? "Choisir un serveur",
+            Label(model.installed ? (compact ? "Serveurs" : "Choisir un serveur")
+                    : chosen?.name ?? "Choisir un serveur",
                   systemImage: "list.bullet").lineLimit(1)
         }
         .frame(maxWidth: 240, alignment: .leading)
@@ -469,42 +514,66 @@ struct DashboardView: View {
         }
     }
 
+    /// VPN installé. Version compacte : petite fenêtre avec une barre latérale large
+    private func runningActions(compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            let paused = model.state == .paused
+            Button { model.changeNow() } label: {
+                paused ? Label("Reprendre", systemImage: "play.fill")
+                    : model.singleRunning ? Label("Reconnecter", systemImage: "arrow.clockwise")
+                    : Label("Serveur suivant", systemImage: "forward.fill")
+            }
+            .glassProminentButton()
+            .keyboardShortcut("r")
+            .help(paused ? "Terminer la pause et relancer le VPN (⌘R)"
+                  : model.singleRunning ? "Couper puis relancer la connexion à ce serveur (⌘R)"
+                  : "Changer de serveur maintenant (⌘R)")
+            if model.library.single {
+                singleMenu(compact: compact)
+            } else if !model.pending && !model.activeNames.isEmpty {
+                Menu {
+                    ForEach(model.activeNames.keys.sorted(), id: \.self) { id in
+                        Button { model.changeNow(id) } label: {
+                            let name = model.activeNames[id] ?? id
+                            Text([countryCode(in: name).map(flag), name].compactMap { $0 }.joined(separator: " "))
+                        }
+                        .disabled(id == model.currentID)
+                    }
+                } label: { Label(compact ? "Serveurs" : "Choisir un serveur", systemImage: "list.bullet") }
+                    .fixedSize()
+            }
+            Spacer()
+            Menu { PauseChoices(model: model) } label: {
+                if compact {
+                    Image(systemName: "pause.fill").accessibilityLabel("Pause")
+                } else {
+                    Label("Pause", systemImage: "pause.fill")
+                }
+            }
+            .fixedSize()
+            .disabled(!model.canPause)
+            .help(model.canPause || model.busy ? "Couper le VPN un moment ; il reprend tout seul"
+                  : "Appliquez d'abord la mise à jour pour pouvoir mettre le VPN en pause")
+            Button(role: .destructive) { model.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }
+                .glassButton()
+                .help("Couper le VPN")
+        }
+    }
+
     @ViewBuilder private var actions: some View {
         HStack(spacing: 10) {
             if model.installed {
-                Button { model.changeNow() } label: {
-                    model.singleRunning ? Label("Reconnecter", systemImage: "arrow.clockwise")
-                        : Label("Serveur suivant", systemImage: "forward.fill")
+                ViewThatFits(in: .horizontal) {
+                    runningActions(compact: false)
+                    runningActions(compact: true)
                 }
-                .glassProminentButton()
-                .keyboardShortcut("r")
-                .help(model.singleRunning ? "Couper puis relancer la connexion à ce serveur (⌘R)"
-                      : "Changer de serveur maintenant (⌘R)")
-                if model.library.single {
-                    singleMenu
-                } else if !model.pending && !model.activeNames.isEmpty {
-                    Menu {
-                        ForEach(model.activeNames.keys.sorted(), id: \.self) { id in
-                            Button { model.changeNow(id) } label: {
-                                let name = model.activeNames[id] ?? id
-                                Text([countryCode(in: name).map(flag), name].compactMap { $0 }.joined(separator: " "))
-                            }
-                            .disabled(id == model.currentID)
-                        }
-                    } label: { Label("Choisir un serveur", systemImage: "list.bullet") }
-                        .fixedSize()
-                }
-                Spacer()
-                Button(role: .destructive) { model.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }
-                    .glassButton()
-                    .help("Couper le VPN")
             } else if model.canStart || (model.library.single && !model.library.servers.isEmpty) {
                 Button { model.apply() } label: {
                     Label(model.library.single ? "Se connecter" : "Démarrer la rotation", systemImage: "play.fill")
                 }
                 .glassProminentButton()
                 .disabled(!model.canApply)
-                if model.library.single { singleMenu }
+                if model.library.single { singleMenu() }
                 Text("Quittez d'abord toute autre application VPN.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
@@ -525,6 +594,8 @@ struct Countdown: View {
     @ObservedObject var live: Live
     let since: Date
     let interval: TimeInterval
+    var event = "Prochain changement"
+    var help = "Temps avant le prochain changement de serveur"
 
     var body: some View {
         let left = max(0, since.addingTimeInterval(interval).timeIntervalSinceNow)
@@ -545,8 +616,8 @@ struct Countdown: View {
         }
         .frame(width: 80, height: 80)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Prochain changement dans \(seconds / 60) minutes et \(seconds % 60) secondes")
-        .help("Temps avant le prochain changement de serveur")
+        .accessibilityLabel("\(event) dans \(seconds / 60) minutes et \(seconds % 60) secondes")
+        .help(help)
     }
 }
 
@@ -1528,6 +1599,7 @@ struct SidebarStatus: View {
 
     private var detail: String? {
         if let name = model.tunnelName { return name }
+        if model.state == .paused { return model.resumeText }
         if model.singleRunning { return "Serveur unique" }
         if model.installed { return "Rotation toutes les \(Int(model.interval / 60)) min" }
         return nil
@@ -1573,7 +1645,9 @@ struct Banners: View {
             }
             if model.installed && !model.pending && (model.scriptsOutdated || !model.statsEnabled) {
                 Banner(symbol: "arrow.down.circle.fill", color: .blue,
-                       text: "Réappliquez les réglages pour installer la mise à jour (brève coupure).") {
+                       text: model.paused == nil
+                           ? "Réappliquez les réglages pour installer la mise à jour (brève coupure)."
+                           : "Réappliquez les réglages pour installer la mise à jour (met fin à la pause).") {
                     Button("Mettre à jour") { model.apply() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy || !model.hasWireGuard || !model.canStart)
@@ -1581,8 +1655,9 @@ struct Banners: View {
             }
             if model.pending {
                 Banner(symbol: "arrow.triangle.2.circlepath", color: .orange,
-                       text: model.canStart ? "Modifications non appliquées."
-                                            : "\(model.startHint) pour appliquer.") {
+                       text: !model.canStart ? "\(model.startHint) pour appliquer."
+                           : model.paused == nil ? "Modifications non appliquées."
+                           : "Modifications non appliquées. Les appliquer met fin à la pause.") {
                     Button("Appliquer") { model.apply() }
                         .buttonStyle(.borderedProminent).disabled(!model.canApply)
                         .keyboardShortcut("s")

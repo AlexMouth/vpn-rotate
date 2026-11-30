@@ -30,6 +30,13 @@ if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 512000 ]; then
   echo "$keep" > "$LOG"
 fi
 
+# Pause en cours : on ne touche à rien. Sinon, la reprise commence ici.
+if [ -e "$SHARE/paused" ]; then
+  if pause_active; then exit 0; fi
+  rm -f "$SHARE/paused"
+  say "fin de la pause, reprise du VPN"
+fi
+
 shopt -s nullglob
 configs=("$DIR"/*.conf)
 count=${#configs[@]}

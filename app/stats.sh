@@ -5,10 +5,23 @@
 # Nécessite les variables SHARE et RUN.
 #   stats.tsv   : identifiant, nom, secondes, octets reçus, octets envoyés
 #   history.tsv : heure (epoch), identifiant, secondes, octets reçus, octets envoyés
+#                 Les jours anciens n'ont qu'une ligne par serveur, datée de midi
+#                 et une seconde : seule une heure ronde est un détail par heure
 #   stats.state : session en cours et dernier relevé
 
 # Au-delà de cet écart entre deux relevés, le Mac dormait
 STATS_MAX_GAP=150
+# Jours relevés gardés heure par heure. Comptés en UTC et non d'après l'horloge,
+# avec deux jours de marge : une date fausse n'efface pas tout le détail récent
+HISTORY_DAYS=92
+
+# Début commun des programmes awk : reconnaît une ligne entière et lisible
+HISTORY_VALID='
+  function valid() {
+    return NF == 5 && length($1) == 10 && $1 ~ /^[0-9]+$/ && $2 != "" &&
+      $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/
+  }
+'
 
 record_stats() {
   local lock="$SHARE/stats.lock" i
@@ -31,7 +44,7 @@ record_stats() {
 
 record_sample() {
   local id iface started now counters rx tx
-  local session last last_rx last_tx seconds key name hour
+  local session last last_rx last_tx seconds key name hour code=0
 
   IFS=$'\t' read -r id iface started < "$SHARE/status" || return 0
   [[ "$started" =~ ^[0-9]+$ ]] || return 0
@@ -83,8 +96,9 @@ record_sample() {
   # Même relevé, rangé dans l'heure en cours pour les graphiques
   hour=$((now - now % 3600))
   touch "$SHARE/history.tsv"
-  KEY="$key" awk -F '\t' -v OFS='\t' -v h="$hour" \
-    -v s="$seconds" -v r="$((rx - last_rx))" -v t="$((tx - last_tx))" '
+  # Code 3 : écriture réussie, mais il y a trop de jours heure par heure
+  KEY="$key" awk -F '\t' -v OFS='\t' -v h="$hour" -v max="$HISTORY_DAYS" \
+    -v s="$seconds" -v r="$((rx - last_rx))" -v t="$((tx - last_tx))" "$HISTORY_VALID"'
     $1 == h && $2 == ENVIRON["KEY"] {
       $3 = sprintf("%.0f", $3 + s)
       $4 = sprintf("%.0f", $4 + r)
@@ -92,12 +106,66 @@ record_sample() {
       found = 1
     }
     { print }
-    END { if (!found && s + r + t > 0) print h, ENVIRON["KEY"], s, r, t }
-  ' "$SHARE/history.tsv" > "$SHARE/history.new" || return 0
+    valid() && $1 % 3600 == 0 && !(int($1 / 86400) in days) { days[int($1 / 86400)]; count++ }
+    END {
+      if (!found && s + r + t > 0) print h, ENVIRON["KEY"], s, r, t
+      if (count > max) exit 3
+    }
+  ' "$SHARE/history.tsv" > "$SHARE/history.new" || code=$?
+  [ "$code" = 0 ] || [ "$code" = 3 ] || return 0
   mv "$SHARE/stats.new" "$SHARE/stats.tsv"
   mv "$SHARE/history.new" "$SHARE/history.tsv"
   echo "$session $now $rx $tx" > "$SHARE/stats.state"
   chmod 644 "$SHARE/stats.tsv" "$SHARE/history.tsv" "$SHARE/stats-since"
+  [ "$code" = 0 ] || compact_history || true
+}
+
+# Réunit en une ligne par serveur les heures du jour le plus ancien. Un seul jour
+# par relevé, sous le même verrou. Au moindre doute, l'historique reste intact.
+compact_history() {
+  local file="$SHARE/history.tsv" new="$SHARE/history.day" oldest start end noon
+  oldest=$(awk -F '\t' "$HISTORY_VALID"'
+    valid() && $1 % 3600 == 0 && (min == "" || $1 < min) { min = $1 }
+    END { print min }
+  ' "$file") || return 1
+  [[ "$oldest" =~ ^[0-9]{10}$ ]] || return 1
+  # Jour du Mac : il peut durer 23 ou 25 h, ou ne pas commencer à minuit
+  start=$(date -r "$oldest" -v0H -v0M -v0S +%s) || return 1
+  end=$(date -r "$oldest" -v12H -v+1d -v0H -v0M -v0S +%s) || return 1
+  noon=$(date -r "$oldest" -v12H -v0M -v1S +%s) || return 1
+  [ "$start" -le "$oldest" ] && [ "$oldest" -lt "$end" ] &&
+    [ "$start" -le "$noon" ] && [ "$noon" -lt "$end" ] &&
+    [ $((noon % 3600)) -ne 0 ] || return 1
+
+  awk -F '\t' -v OFS='\t' -v start="$start" -v end="$end" -v noon="$noon" "$HISTORY_VALID"'
+    valid() && ($1 == noon || ($1 % 3600 == 0 && $1 >= start && $1 < end)) {
+      if (!($2 in seconds)) keys[++count] = $2
+      seconds[$2] += $3; received[$2] += $4; sent[$2] += $5
+      next
+    }
+    { print }
+    END {
+      for (i = 1; i <= count; i++)
+        printf "%s\t%s\t%.0f\t%.0f\t%.0f\n", noon, keys[i],
+          seconds[keys[i]], received[keys[i]], sent[keys[i]]
+    }
+  ' "$file" > "$new" || { rm -f "$new"; return 1; }
+  # Fichier incomplet (disque plein) ou erreur de calcul : rien n'est remplacé
+  if [ "$(history_totals "$new")" = "$(history_totals "$file")" ] &&
+    chmod 644 "$new" && mv "$new" "$file"; then
+    return 0
+  fi
+  rm -f "$new"
+  return 1
+}
+
+# Totaux des lignes lisibles, et nombre d'autres lignes
+history_totals() {
+  awk -F '\t' "$HISTORY_VALID"'
+    valid() { s += $3; r += $4; t += $5; next }
+    { other++ }
+    END { printf "%.0f %.0f %.0f %d", s, r, t, other }
+  ' "$1"
 }
 
 # Durée (s) avant de tout réessayer quand le tunnel en attente reste muet
@@ -180,7 +248,16 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   DIR="$H/etc"
   SHARE="$H/share"
   RUN="$ROOT/var/run/wireguard"
+  PLIST="$ROOT/Library/LaunchDaemons/local.vpnrotate.plist"
   . "$H/net.sh"
+  # Pause : rien à relever. À la fin, la reprise est retentée chaque minute
+  # jusqu'à ce que rotate.sh supprime le fichier.
+  if [ -e "$SHARE/paused" ]; then
+    if ! pause_active && ! start_resume; then
+      echo "$(date '+%F %T') la reprise du VPN n'a pas pu être lancée, nouvel essai dans une minute"
+    fi
+    exit 0
+  fi
   record_stats
   watch_tunnel
 fi

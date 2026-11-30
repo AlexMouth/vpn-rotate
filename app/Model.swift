@@ -80,18 +80,6 @@ struct ServerStat: Identifiable, Equatable {
     var bytes: Int64 { received + sent }
 }
 
-/// Une heure d'utilisation d'un serveur
-struct HistoryEntry {
-    let hour: Date
-    let server: String
-    let seconds: Double
-    let received: Int64
-    let sent: Int64
-}
-
-/// Identifiant des heures passées sans le VPN, à côté de ceux des serveurs
-let offlineID = "offline"
-
 struct Sample: Identifiable {
     let id: Int
     let down: Double
@@ -214,6 +202,30 @@ final class Live: ObservableObject {
     }
 }
 
+/// Pause demandée. Dates passées : elle est finie, la reprise n'a pas encore commencé.
+struct Pause: Equatable {
+    let start: Date
+    let end: Date
+
+    static let over = Pause(start: .distantPast, end: .distantPast)
+
+    /// Mêmes vérifications que pause_active dans net.sh, sauf le redémarrage du Mac :
+    /// un fichier vide, illisible ou incorrect veut dire que le VPN doit reprendre.
+    init(file text: String, now: Date = Date()) {
+        let parts = text.split(whereSeparator: \.isWhitespace)
+        guard parts.count == 3, let start = Int(parts[0]), let end = Int(parts[1]),
+              start > 0, end > start, end - start <= 3600,
+              TimeInterval(start) <= now.timeIntervalSince1970 else { self = .over; return }
+        self.init(start: Date(timeIntervalSince1970: TimeInterval(start)),
+                  end: Date(timeIntervalSince1970: TimeInterval(end)))
+    }
+
+    private init(start: Date, end: Date) {
+        self.start = start
+        self.end = end
+    }
+}
+
 /// Tunnel monté dont le serveur ne répond pas encore
 struct WaitingTunnel: Equatable {
     let id: String
@@ -232,6 +244,8 @@ final class Model: ObservableObject {
     @Published var lastChange: Date?
     /// Aucun serveur ne répond : le tunnel reste en place en attendant (nil si connecté)
     @Published private(set) var waiting: WaitingTunnel?
+    /// VPN en pause, jusqu'à ce que la reprise commence vraiment (nil sinon)
+    @Published private(set) var paused: Pause?
     /// Connexion du Mac utilisée par le VPN (nil : hors VPN ou type inconnu)
     @Published private(set) var uplink: Uplink?
     /// Durée entre deux changements ; 0 : serveur unique, sans rotation
@@ -575,11 +589,13 @@ final class Model: ObservableObject {
         apply()
     }
 
-    /// Serveur suivant ou choisi ; en serveur unique, reconnecte le même
+    /// Serveur suivant ou choisi ; en serveur unique, reconnecte le même. Met aussi fin à une pause.
     func changeNow(_ id: String? = nil) {
         // Après une mise à jour, les réglages doivent d'abord être réappliqués
         if scriptsOutdated { apply() } else { run(["now"] + (id.map { [$0] } ?? [])) }
     }
+    /// Coupe le VPN et le blocage, puis le VPN reprend tout seul. Remplace une pause en cours.
+    func pause(minutes: Int) { run(["pause", "\(minutes)"]) }
     func stop() { run(["stop"]) }
 
     func uninstall() {
@@ -737,6 +753,8 @@ final class Model: ObservableObject {
             tunnel = WaitingTunnel(id: held[0], interface: held[1], since: Date(timeIntervalSince1970: epoch))
         }
         assign(\.waiting, tunnel)
+        let pausePath = share + "/paused"
+        assign(\.paused, fm.fileExists(atPath: pausePath) ? Pause(file: contents(pausePath)) : nil)
         // Le passage du Wi-Fi au câble est noté dans le journal, dont l'écriture amène ici
         assign(\.uplink, tunnelInterface == nil ? nil : uplinkReader.read())
 
@@ -850,6 +868,15 @@ final class Model: ObservableObject {
         } else if line == "VPN arrêté" {
             failed = false
             unanswered = false
+        } else if line.hasPrefix("VPN en pause") {
+            // Coupure voulue : la reprise ne doit pas être annoncée comme un rétablissement
+            failed = false
+            unanswered = false
+            downNotified = false
+            downSince = nil
+        } else if line == "fin de la pause, reprise du VPN" {
+            // La connexion a droit au délai habituel
+            downSince = nil
         }
     }
 
@@ -868,10 +895,19 @@ final class Model: ObservableObject {
         // Tunnel en attente : toujours en place, rien à signaler de plus
         guard waiting == nil else { downSince = nil; return }
         let now = Date()
+        // La fin de la pause est vérifiée chaque minute : la reprise peut prendre un peu de retard
+        if let paused, now < paused.end.addingTimeInterval(90) { downSince = nil; return }
         guard let since = downSince else { downSince = now; return }
         guard !downNotified, now.timeIntervalSince(since) > 60 else { return }
         downNotified = true
         guard notifier.alerts else { return }
+        if paused != nil {
+            // Le blocage hors VPN n'est remis qu'au début de la reprise
+            notifier.post("VPN toujours en pause",
+                          "Le VPN n'a pas encore repris : votre vraie adresse est visible.",
+                          id: "state", sound: true)
+            return
+        }
         notifier.post("VPN coupé",
                       applied?.killSwitch ?? true
                           ? "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion."
@@ -1040,7 +1076,8 @@ final class Model: ObservableObject {
         offlineChanged = true
     }
 
-    ///   offline.tsv : heure (epoch), secondes, octets reçus, octets envoyés
+    ///   offline.tsv : heure (epoch), secondes, octets reçus, octets envoyés.
+    ///   Les jours anciens n'ont qu'une ligne (voir HistoryEntry.isDaily)
     private func loadOffline() {
         guard FileManager.default.fileExists(atPath: offlineFile.path) else {
             offlineWritable = true
@@ -1060,6 +1097,7 @@ final class Model: ObservableObject {
     private func saveOffline() {
         flushOffline()
         guard offlineWritable, offlineChanged else { return }
+        if let shorter = History.compacted(offline) { offline = shorter }
         let text = offline.map {
             "\(Int($0.hour.timeIntervalSince1970))\t\($0.seconds)\t\($0.received)\t\($0.sent)\n"
         }.joined()

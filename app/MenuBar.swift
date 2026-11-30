@@ -59,13 +59,15 @@ struct MenuBarMenu: View {
                 : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", ")))
         }
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
+        if model.state == .paused, let text = model.resumeText { Text(text) }
         if model.currentID != nil, model.interval > 0, let last = model.lastChange {
             Text("Prochain changement vers \(last.addingTimeInterval(model.interval).formatted(date: .omitted, time: .shortened))")
         }
 
         Divider()
 
-        Button(model.singleRunning ? "Reconnecter" : "Changer de serveur maintenant") { model.changeNow() }
+        Button(model.state == .paused ? "Reprendre maintenant"
+               : model.singleRunning ? "Reconnecter" : "Changer de serveur maintenant") { model.changeNow() }
             .disabled(!model.installed || model.busy)
         if !model.library.single {
             Menu("Aller sur") {
@@ -89,6 +91,7 @@ struct MenuBarMenu: View {
         Divider()
 
         if model.installed {
+            Menu("Mettre en pause") { PauseChoices(model: model) }.disabled(!model.canPause)
             Button("Arrêter le VPN") { model.stop() }.disabled(model.busy)
         } else {
             Button(model.library.single ? "Démarrer le VPN" : "Démarrer la rotation") { model.apply() }.disabled(!model.canApply)

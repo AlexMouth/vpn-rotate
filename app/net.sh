@@ -2,7 +2,8 @@
 # hors VPN et surveillance du serveur (inclus par rotate.sh, control.sh et stats.sh).
 # wg-quick restaure les DNS en arrière-plan : lors d'une rotation, le tunnel
 # suivant pouvait mémoriser le DNS du VPN comme réglage "d'origine".
-# Nécessite les variables DIR et SHARE (et RUN pour read_tunnel et follow_network).
+# Nécessite les variables DIR et SHARE (RUN pour read_tunnel et follow_network,
+# PLIST pour start_resume).
 
 services() {
   networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//'
@@ -205,6 +206,32 @@ pf_rules() {
 # Identifie le démarrage en cours : un jeton pf ne survit pas au redémarrage
 boot_id() {
   sysctl -n kern.boottime 2>/dev/null | sed -n 's/^{ sec = \([0-9]*\).*/\1/p'
+}
+
+# Identifiant du démarrage du Mac. Contrairement à boot_id, il ne vient pas de l'heure.
+boot_session() {
+  sysctl -n kern.bootsessionuuid 2>/dev/null
+}
+
+# Durée maximale d'une pause (s)
+PAUSE_MAX=3600
+
+# Vrai si la pause est en cours. Dans le doute (fichier illisible, Mac redémarré,
+# heure incohérente), elle est finie : le VPN doit reprendre.
+pause_active() {
+  local start="" end="" boot="" now
+  { read -r start end boot < "$SHARE/paused"; } 2>/dev/null || return 1
+  [[ "$start" =~ ^[1-9][0-9]{0,11}$ ]] && [[ "$end" =~ ^[1-9][0-9]{0,11}$ ]] || return 1
+  [ -n "$boot" ] && [ "$boot" = "$(boot_session)" ] || return 1
+  now=$(date +%s)
+  [ $((end - start)) -le "$PAUSE_MAX" ] && [ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]
+}
+
+# Lance rotate.sh, qui supprime le fichier de pause. Pendant une pause, son
+# service n'est pas chargé ; s'il l'est déjà, il suffit de le lancer.
+start_resume() {
+  launchctl bootstrap system "$PLIST" 2>/dev/null ||
+    launchctl kickstart system/local.vpnrotate >/dev/null 2>&1
 }
 
 # killswitch_on [interface du tunnel] [dossier des .conf]

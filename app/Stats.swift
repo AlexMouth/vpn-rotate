@@ -151,7 +151,8 @@ struct Report {
     var total = Usage()
     let end: Date
 
-    init(_ history: [HistoryEntry], period: Period, offset: Int, now: Date = Date()) {
+    /// `hourlyStart` : avant cette date, il n'y a que des totaux par jour
+    init(_ history: [HistoryEntry], period: Period, offset: Int, hourlyStart: Date? = nil, now: Date = Date()) {
         let component = period.component
         let current = calendar.dateInterval(of: component, for: now)?.start ?? now
         func step(_ date: Date, _ value: Int) -> Date {
@@ -163,6 +164,7 @@ struct Report {
         end = step(last, 1)
 
         for entry in history where entry.hour >= starts[0] && entry.hour < end {
+            if period == .hour, entry.isDaily || hourlyStart.map({ entry.hour < $0 }) == true { continue }
             // Recherche de la dernière barre qui commence avant cette heure
             var low = 0, high = starts.count - 1
             while low < high {
@@ -260,11 +262,12 @@ struct StatsPage: View {
         } else {
             // Liste réunie une seule fois par affichage
             let entries = entries
-            let report = Report(entries, period: period.value, offset: offset.value)
+            let hourly = History.hourlyStart(entries)
+            let report = Report(entries, period: period.value, offset: offset.value, hourlyStart: hourly)
             let earliest = entries.lazy.map(\.hour).min()
             ScrollView {
                 VStack(spacing: 14) {
-                    filters(report, earliest: earliest)
+                    filters(report, earliest: period.value == .hour ? hourly ?? earliest : earliest)
                     if model.history.isEmpty && !model.stats.isEmpty && coverage.value != .offline { notice }
                     tiles(report)
                     dataChart(report, "Réception", receivedColor, \.received)
@@ -272,8 +275,15 @@ struct StatsPage: View {
                     timeChart(report)
                     if coverage.value != .offline { serverCard(report) }
                     detailCard(report)
-                    Text(footer(since: earliest)).font(.callout).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(alignment: .top, spacing: 16) {
+                        Text(footer(since: earliest, hourly: hourly))
+                            .font(.callout).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Exporter en CSV…", systemImage: "square.and.arrow.up", action: export)
+                            .fixedSize()
+                            .disabled(entries.isEmpty)
+                            .help("Enregistrer tout l'historique affiché par « \(coverage.value.rawValue) » dans un tableau")
+                    }
                 }
                 .padding(18)
             }
@@ -525,6 +535,13 @@ struct StatsPage: View {
         let usage: Usage
     }
 
+    private var serverNames: [String: String] {
+        var names = Dictionary(model.stats.map { ($0.id, $0.name + " (retiré)") }, uniquingKeysWith: { first, _ in first })
+        for server in model.library.servers { names[server.id.uuidString] = server.name }
+        names[offlineID] = "Hors VPN"
+        return names
+    }
+
     private func serverRows(_ report: Report) -> [ServerRow] {
         var totals = Dictionary(model.stats.map {
             ($0.id, Usage(seconds: $0.seconds, received: $0.received, sent: $0.sent))
@@ -533,9 +550,7 @@ struct StatsPage: View {
             totals[offlineID] = model.offline.reduce(into: Usage()) { $0.add($1.seconds, $1.received, $1.sent) }
         }
         let source = allTime.value ? totals : report.servers
-        var names = Dictionary(model.stats.map { ($0.id, $0.name + " (retiré)") }, uniquingKeysWith: { first, _ in first })
-        for server in model.library.servers { names[server.id.uuidString] = server.name }
-        names[offlineID] = "Hors VPN"
+        let names = serverNames
         // Les serveurs de la liste apparaissent même sans activité
         let ids = Set(source.keys).union(model.library.servers.map(\.id.uuidString))
         return ids.map { ServerRow(id: $0, name: names[$0] ?? "Serveur retiré", usage: source[$0] ?? Usage()) }
@@ -685,11 +700,32 @@ struct StatsPage: View {
         .statCard()
     }
 
-    private func footer(since earliest: Date?) -> String {
-        let since = earliest.map {
-            "Détail par période depuis le "
-                + $0.formatted(Date.FormatStyle(locale: french).day().month(.wide).year()) + ". "
-        } ?? ""
+    // MARK: Export
+
+    /// Tout l'historique de la source choisie, pas seulement la période affichée
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "Statistiques VPN Rotate.csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                model.flushOffline()
+                do {
+                    try Data(History.csv(entries, names: serverNames).utf8).write(to: url, options: .atomic)
+                } catch {
+                    model.message = "Export impossible : \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func footer(since earliest: Date?, hourly: Date?) -> String {
+        let style = Date.FormatStyle(locale: french).day().month(.wide).year()
+        var since = earliest.map { "Détail par période depuis le " + $0.formatted(style) + ". " } ?? ""
+        if let hourly {
+            since += "Heure par heure depuis le " + hourly.formatted(style) + ", total par jour avant. "
+        }
         let vpn = "VPN : actualisé chaque minute tant que le VPN tourne, même quand l'application est fermée."
         let outside = "Hors VPN : compté seulement quand l'application est ouverte, réseau local compris."
         switch coverage.value {

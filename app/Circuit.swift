@@ -91,7 +91,7 @@ struct Visit: Identifiable, Equatable {
     let id: Int
     let name: String
     let start: Date
-    /// nil : dernier serveur d'une rotation qui n'a pas été arrêtée
+    /// nil : dernier serveur d'une rotation qui n'est ni arrêtée ni en pause
     var end: Date?
 }
 
@@ -104,16 +104,23 @@ func visits(inLog text: String) -> [Visit] {
     let marker = " connecté : "
     var result: [Visit] = []
     var stopped = false
+    // Une pause a pu déjà terminer le dernier passage : sa durée ne compte pas
+    func close(_ date: Date) {
+        guard let last = result.indices.last, result[last].end == nil else { return }
+        result[last].end = date
+    }
     for line in text.split(separator: "\n") {
         // "rotation arrêtée" : journaux écrits jusqu'à la version 2.6
         if line.hasSuffix(" VPN arrêté") || line.hasSuffix(" rotation arrêtée") {
             guard !stopped, !result.isEmpty, let date = format.date(from: String(line.prefix(19))) else { continue }
-            result[result.count - 1].end = date
+            close(date)
             stopped = true
+        } else if line.dropFirst(19).hasPrefix(" VPN en pause") {
+            if let date = format.date(from: String(line.prefix(19))) { close(date) }
         } else if let range = line.range(of: marker),
                   let date = format.date(from: String(line[..<range.lowerBound])) {
             if stopped { result = []; stopped = false }
-            if !result.isEmpty { result[result.count - 1].end = date }
+            close(date)
             result.append(Visit(id: result.count + 1, name: String(line[range.upperBound...]), start: date))
         }
     }
