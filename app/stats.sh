@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cumule le temps et les données de chaque serveur.
+# Cumule le temps et les données de chaque serveur, et surveille le tunnel.
 # Lancé chaque minute par launchd, et inclus par rotate.sh et control.sh
 # pour compter la fin d'une session avant de couper le tunnel.
 # Nécessite les variables SHARE et RUN.
@@ -100,6 +100,70 @@ record_sample() {
   chmod 644 "$SHARE/stats.tsv" "$SHARE/history.tsv" "$SHARE/stats-since"
 }
 
+# Durée (s) avant de tout réessayer quand le tunnel en attente reste muet
+WAIT_RETRY=600
+
+# Demande à rotate.sh de quitter la session tun_id-tun_since, devenue muette
+request_change() {
+  echo "$(date '+%F %T') $1"
+  echo "$tun_id-$tun_since $(date +%s)" > "$DIR/request"
+  # Sans -k : un changement déjà en cours n'est pas interrompu
+  if ! launchctl kickstart system/local.vpnrotate >/dev/null 2>&1; then
+    rm -f "$DIR/request"
+    echo "$(date '+%F %T') la reconnexion n'a pas pu être lancée"
+  fi
+}
+
+# Vrai si la session vue au début est toujours celle du fichier donné
+same_session() {
+  local seen="$tun_id-$tun_iface-$tun_since"
+  read_tunnel "$1" && [ "$tun_id-$tun_iface-$tun_since" = "$seen" ]
+}
+
+# Le serveur en attente répond de nouveau : il devient la session en cours.
+# Le pare-feu et le blocage de l'IPv6 sont déjà en place depuis sa connexion.
+end_waiting() {
+  same_session "$SHARE/waiting" || return 0
+  printf '%s\t%s\t%s\n' "$tun_id" "$tun_iface" "$(date +%s)" > "$SHARE/status.new"
+  chmod 644 "$SHARE/status.new"
+  # Échoue si rotate.sh vient de couper ce tunnel
+  if mv "$SHARE/waiting" "$SHARE/waiting.old" 2>/dev/null; then
+    mv -f "$SHARE/status.new" "$SHARE/status"
+    rm -f "$SHARE/waiting.old" "$DIR/alerted"
+    echo "$(date '+%F %T') connecté : $(server_label "$tun_id")"
+  else
+    rm -f "$SHARE/status.new"
+  fi
+}
+
+# Vérifie chaque minute le tunnel en cours
+watch_tunnel() {
+  local age
+  if read_tunnel "$SHARE/status"; then
+    # Un changement de réseau peut effacer le blocage de l'IPv6 : on le repose
+    block_ipv6
+    follow_network "$tun_iface" "$tun_id"
+    has_network || return 0
+    if server_alive "$tun_iface"; then return 0; fi
+    # Réseau coupé ou serveur changé pendant la vérification : rien à faire
+    has_network && same_session "$SHARE/status" || return 0
+    request_change "sans réponse : $(server_label "$tun_id"), reconnexion demandée"
+  elif [ ! -f "$SHARE/status" ] && read_tunnel "$SHARE/waiting"; then
+    block_ipv6
+    follow_network "$tun_iface" "$tun_id"
+    has_network || return 0
+    if probe "$tun_iface"; then
+      end_waiting
+      return 0
+    fi
+    has_network && same_session "$SHARE/waiting" || return 0
+    age=$(($(date +%s) - tun_since))
+    if [ "$age" -ge "$WAIT_RETRY" ]; then
+      request_change "toujours sans réponse : $(server_label "$tun_id"), nouvel essai"
+    fi
+  fi
+}
+
 # Exécuté directement (et non inclus) : un relevé
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   umask 022
@@ -113,15 +177,10 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     unset LANGUAGE
   fi
   H="$ROOT/Library/PrivilegedHelperTools/local.vpnrotate"
+  DIR="$H/etc"
   SHARE="$H/share"
   RUN="$ROOT/var/run/wireguard"
+  . "$H/net.sh"
   record_stats
-  # Un changement de réseau peut effacer le blocage de l'IPv6 : on le repose
-  if [ -f "$SHARE/status" ]; then
-    IFS=$'\t' read -r id iface _ < "$SHARE/status"
-    if [ -n "$iface" ] && [ "$(cat "$RUN/$id.name" 2>/dev/null)" = "$iface" ]; then
-      . "$H/net.sh"
-      block_ipv6
-    fi
-  fi
+  watch_tunnel
 fi

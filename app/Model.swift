@@ -214,6 +214,13 @@ final class Live: ObservableObject {
     }
 }
 
+/// Tunnel monté dont le serveur ne répond pas encore
+struct WaitingTunnel: Equatable {
+    let id: String
+    let interface: String
+    let since: Date
+}
+
 @MainActor
 final class Model: ObservableObject {
     @Published var library = Library() { didSet { if library != oldValue { save() } } }
@@ -223,6 +230,10 @@ final class Model: ObservableObject {
     @Published var currentID: String?
     @Published var interface: String?
     @Published var lastChange: Date?
+    /// Aucun serveur ne répond : le tunnel reste en place en attendant (nil si connecté)
+    @Published private(set) var waiting: WaitingTunnel?
+    /// Connexion du Mac utilisée par le VPN (nil : hors VPN ou type inconnu)
+    @Published private(set) var uplink: Uplink?
     /// Durée entre deux changements ; 0 : serveur unique, sans rotation
     @Published var interval: TimeInterval = 1800
     @Published var activeNames: [String: String] = [:]
@@ -237,7 +248,7 @@ final class Model: ObservableObject {
     @Published private(set) var offline: [HistoryEntry] = []
     @Published var ip: IPInfo?
     @Published var ipError = false
-    /// Connexion pendant laquelle l'adresse affichée a été relevée (nil : hors VPN).
+    /// Session pendant laquelle l'adresse affichée a été relevée (nil : hors VPN).
     /// Pas l'identifiant du serveur : un serveur unique s'appelle toujours vpn01.
     @Published private(set) var ipChange: Date?
     /// Dernière position relevée VPN arrêté ("latitude,longitude"), pour la carte
@@ -251,6 +262,11 @@ final class Model: ObservableObject {
     }
     @Published private(set) var circuit: [Visit] = [] { didSet { cachedCircuit = nil } }
     let live = Live()
+    /// Derniers temps de réponse mesurés, gardés seulement tant que l'application est ouverte
+    @Published private(set) var latencies: [UUID: Latency] = [:]
+    @Published private(set) var latencyDate: Date?
+    @Published private(set) var measuring = false
+    private var measurement: PingCancel?
     @Published var busy = false
     @Published var message: String?
     /// Notifications refusées dans les Réglages Système
@@ -261,6 +277,8 @@ final class Model: ObservableObject {
     private var logOffset: Int?
     /// Plus aucun serveur joignable, jusqu'à la prochaine connexion
     private var failed = false
+    /// Aucun serveur ne répond, mais le tunnel est gardé, jusqu'à la prochaine connexion
+    private var unanswered = false
     private var downSince: Date?
     private var downNotified = false
 
@@ -284,6 +302,7 @@ final class Model: ObservableObject {
     /// Relevés hors VPN pas encore ajoutés à `offline`
     private var pendingOffline: [HistoryEntry] = []
     private var cachedCircuit: Circuit?
+    private var uplinkReader = UplinkReader()
     private var offlineFile: URL { folder.appendingPathComponent("offline.tsv") }
     /// Faux si le fichier existe mais n'a pas pu être lu : il ne faut pas l'écraser
     private var offlineWritable = false
@@ -346,6 +365,12 @@ final class Model: ObservableObject {
     }
 
     var currentName: String? { currentID.map { activeNames[$0] ?? $0 } }
+    /// Serveur connecté, ou celui dont on attend la réponse
+    var tunnelName: String? { currentName ?? waiting.map { activeNames[$0.id] ?? $0.id } }
+    /// Carte du tunnel, que le serveur réponde ou non
+    var tunnelInterface: String? { interface ?? waiting?.interface }
+    /// Début de la connexion ou de l'attente en cours (nil : hors VPN)
+    var session: Date? { lastChange ?? waiting?.since }
     var enabledCount: Int { library.servers.filter(\.enabled).count }
     var pending: Bool { installed && applied?.service != library.service }
     /// Assez de serveurs choisis pour le mode demandé
@@ -408,6 +433,84 @@ final class Model: ObservableObject {
     func remove(_ server: Server) {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(server.file))
         library.servers.removeAll { $0.id == server.id }
+        latencies[server.id] = nil
+        if latencies.isEmpty { latencyDate = nil }
+    }
+
+    // MARK: Temps de réponse
+
+    /// Serveurs au temps de réponse le plus court (plusieurs si égalité).
+    /// Vide s'il n'y a pas au moins deux serveurs mesurés à comparer.
+    var fastest: [Server] {
+        let measured = library.servers.filter { latencies[$0.id]?.milliseconds != nil }
+        guard measured.count >= 2,
+              let best = measured.compactMap({ latencies[$0.id]?.milliseconds }).min() else { return [] }
+        return measured.filter { latencies[$0.id]?.milliseconds == best }
+    }
+
+    /// Mesure tous les serveurs de la liste, VPN arrêté : sinon le ping passerait par
+    /// le tunnel (temps faussé) ou serait arrêté par le blocage hors VPN
+    func measureLatencies() {
+        guard !busy, !measuring, !library.servers.isEmpty else { return }
+        refresh()
+        guard !installed, tunnelInterface == nil else {
+            message = "Arrêtez d'abord le VPN : les temps de réponse se mesurent sans lui, sinon ils seraient faussés."
+            return
+        }
+        let cards: PingCards
+        do {
+            cards = try PingCards.current()
+        } catch PingCards.Failure.otherVPN {
+            message = "Un autre VPN est actif : coupez-le pour mesurer les temps de réponse."
+            return
+        } catch {
+            message = "Pas de connexion réseau : les temps de réponse ne peuvent pas être mesurés."
+            return
+        }
+
+        var hosts: [UUID: String] = [:]
+        for server in library.servers {
+            hosts[server.id] = Pinger.host(in: contents(folder.appendingPathComponent(server.file).path))
+        }
+        let servers = library.servers.map(\.id)
+        let current = PingCancel()
+        measurement = current
+        measuring = true
+        message = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Pinger.measure(Set(hosts.values), cards: cards) { current.cancelled }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    // Une action a interrompu cette mesure : ses résultats ne valent rien
+                    guard self.measurement === current else { return }
+                    self.cancelMeasurement()
+                    self.refresh()
+                    guard !self.installed, self.tunnelInterface == nil,
+                          (try? PingCards.current()) == cards else {
+                        self.message = "La connexion a changé pendant la mesure : recommencez."
+                        return
+                    }
+                    guard result.values.contains(where: { $0 != .unreachable }) else {
+                        self.message = "Aucun serveur n'a pu être mesuré : vérifiez la connexion Internet."
+                        return
+                    }
+                    // Un serveur a pu être retiré entre-temps
+                    let kept = Set(self.library.servers.map(\.id))
+                    var latencies: [UUID: Latency] = [:]
+                    for id in servers where kept.contains(id) {
+                        latencies[id] = hosts[id].flatMap { result[$0] } ?? .unreachable
+                    }
+                    self.latencies = latencies
+                    self.latencyDate = latencies.isEmpty ? nil : Date()
+                }
+            }
+        }
+    }
+
+    private func cancelMeasurement() {
+        measurement?.cancel()
+        measurement = nil
+        assign(\.measuring, false)
     }
 
     // MARK: Actions administrateur
@@ -544,6 +647,8 @@ final class Model: ObservableObject {
 
     private func run(_ arguments: [String], success: @escaping () -> Void = {},
                      always: @escaping () -> Void = {}) {
+        // Le tunnel va peut-être changer : une mesure en cours serait faussée
+        cancelMeasurement()
         busy = true
         message = nil
         Task {
@@ -609,8 +714,11 @@ final class Model: ObservableObject {
             assign(\.activeNames, names)
         }
 
-        let status = contents(share + "/status").trimmingCharacters(in: .newlines)
-            .split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        func fields(_ file: String) -> [String] {
+            contents(share + "/" + file).trimmingCharacters(in: .newlines)
+                .split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        }
+        let status = fields("status")
         var id: String?, iface: String?, date: Date?
         if status.count == 3, let epoch = TimeInterval(status[2]) {
             id = status[0]
@@ -622,6 +730,15 @@ final class Model: ObservableObject {
         assign(\.currentID, id)
         assign(\.interface, iface)
         assign(\.lastChange, date)
+
+        var tunnel: WaitingTunnel?
+        let held = id == nil ? fields("waiting") : []
+        if held.count == 3, let epoch = TimeInterval(held[2]), if_nametoindex(held[1]) != 0 {
+            tunnel = WaitingTunnel(id: held[0], interface: held[1], since: Date(timeIntervalSince1970: epoch))
+        }
+        assign(\.waiting, tunnel)
+        // Le passage du Wi-Fi au câble est noté dans le journal, dont l'écriture amène ici
+        assign(\.uplink, tunnelInterface == nil ? nil : uplinkReader.read())
 
         // Les scripts installés ne sont comparés à nouveau que si l'un d'eux a changé
         if Self.scripts.map({ changed(helperPath + "/" + $0) }).contains(true) {
@@ -681,12 +798,14 @@ final class Model: ObservableObject {
         let alerts = notifier.alerts
         if line.hasPrefix("connecté : ") {
             let name = String(line.dropFirst("connecté : ".count))
-            if failed || downNotified {
+            if failed || unanswered || downNotified {
                 if alerts { notifier.post("VPN rétabli", "Connecté à \(name).", id: "state") }
             } else if notifier.changes, !NSApp.isActive {
-                notifier.post("Nouveau serveur", name, id: "state")
+                // Serveur unique : c'est souvent le même après une reconnexion
+                notifier.post(interval > 0 ? "Nouveau serveur" : "VPN connecté", name, id: "state")
             }
             failed = false
+            unanswered = false
             downNotified = false
             downSince = nil
         } else if line.hasPrefix("serveur injoignable : ") {
@@ -709,6 +828,19 @@ final class Model: ObservableObject {
                                   + (single ? " Nouvel essai chaque minute." : ""),
                               id: "state", sound: true)
             }
+        } else if line.hasPrefix("sans réponse : ") {
+            // Chaque serveur muet prend une vingtaine de secondes : la recherche n'est pas une coupure
+            downSince = nil
+        } else if line.hasPrefix("ÉCHEC : aucune réponse") {
+            // failed reste faux : si ce tunnel disparaît à son tour, il faut le signaler
+            failed = false
+            unanswered = true
+            if alerts {
+                notifier.post("Aucun serveur ne répond",
+                              "Le tunnel reste en place et le VPN reprendra dès que possible. "
+                                  + "Vérifiez votre connexion Internet.",
+                              id: "state", sound: true)
+            }
         } else if line.hasPrefix("ÉCHEC : ") {
             let detail = String(line.dropFirst("ÉCHEC : ".count))
             if alerts {
@@ -717,6 +849,7 @@ final class Model: ObservableObject {
             }
         } else if line == "VPN arrêté" {
             failed = false
+            unanswered = false
         }
     }
 
@@ -732,6 +865,8 @@ final class Model: ObservableObject {
             downNotified = false
             return
         }
+        // Tunnel en attente : toujours en place, rien à signaler de plus
+        guard waiting == nil else { downSince = nil; return }
         let now = Date()
         guard let since = downSince else { downSince = now; return }
         guard !downNotified, now.timeIntervalSince(since) > 60 else { return }
@@ -793,22 +928,23 @@ final class Model: ObservableObject {
             reload()
             watchFiles()
         }
-        if now.timeIntervalSince(lastIPFetch) >= 900 { Task { await fetchIP() } }
+        // Après un échec (réseau pas encore prêt par exemple), nouvel essai sans attendre 15 minutes
+        if now.timeIntervalSince(lastIPFetch) >= (ipError ? 60 : 900) { Task { await fetchIP() } }
 
         // Toujours les cartes réseau : macOS compte presque en double ce qui est reçu sur utun
         let bytes = byteCounters()
         var moved: (UInt64, UInt64) = (0, 0)
         var sample: Sample?
-        if let previous, previous.interface == interface {
+        if let previous, previous.interface == tunnelInterface {
             let seconds = now.timeIntervalSince(previous.time)
             moved = traffic(from: previous.bytes, to: bytes, seconds: seconds)
-            if interface == nil, !bytes.isEmpty { recordOffline(moved, seconds: seconds, at: now) }
+            if tunnelInterface == nil, !bytes.isEmpty { recordOffline(moved, seconds: seconds, at: now) }
             // Le graphique n'affiche que des points pris à une seconde d'écart
             if live.visible, seconds > 0, seconds <= 2 {
                 sample = Sample(id: tickCount, down: Double(moved.0) / seconds, up: Double(moved.1) / seconds)
             }
         }
-        previous = (now, interface, bytes)
+        previous = (now, tunnelInterface, bytes)
         // Seuls les points des 60 secondes affichées sont gardés, même s'il en manque
         live.record(sample, oldest: tickCount - 60, connection: trackConnection(moved))
         if now.timeIntervalSince(lastSave) >= 29 {
@@ -819,10 +955,10 @@ final class Model: ObservableObject {
 
     /// Relit l'état ; un changement de serveur demande la nouvelle adresse
     private func reload() {
-        let before = lastChange
+        let before = session
         refresh()
         lastRefresh = Date()
-        if before != lastChange { Task { await fetchIP() } }
+        if before != session { Task { await fetchIP() } }
     }
 
     /// Surveille le dossier partagé (fichiers remplacés ou recréés), le journal et les
@@ -952,7 +1088,7 @@ final class Model: ObservableObject {
     }
 
     func fetchIP() async {
-        let server = currentID, change = lastChange, wasInstalled = installed
+        let server = currentID, change = session, wasInstalled = installed
         // Même serveur qu'une requête en cours : sa réponse suffira
         let key = "\(server ?? "")|\(change?.timeIntervalSince1970 ?? 0)"
         guard fetchingIP != key else { return }
@@ -969,7 +1105,7 @@ final class Model: ObservableObject {
             let (data, _) = try await session.data(for: request)
             let info = try JSONDecoder().decode(IPInfo.self, from: data)
             // Réponse obtenue pendant un changement : on ne sait pas par où elle est passée
-            guard server == currentID, change == lastChange else { return }
+            guard server == currentID, change == self.session else { return }
             assign(\.ip, info)
             assign(\.ipChange, change)
             assign(\.ipError, false)
@@ -982,7 +1118,7 @@ final class Model: ObservableObject {
                 UserDefaults.standard.set(location, forKey: "homeLocation")
             }
         } catch {
-            guard server == currentID, change == lastChange else { return }
+            guard server == currentID, change == self.session else { return }
             assign(\.ip, nil)
             assign(\.ipError, true)
         }

@@ -66,7 +66,9 @@ down_all() {
       wg-quick down "$conf" || true
     fi
   done
-  rm -f "$SHARE/status"
+  # Tout sauf le fichier hosts : les adresses des serveurs resteront utiles
+  rm -f "$SHARE/status" "$SHARE/waiting" "$DIR/request" "$DIR/alerted" \
+    "$DIR/route-tried" "$DIR/hosts.new" "$DIR"/run/*.conf
   unblock_ipv6 >> "$LOG"
   # Même sans tunnel actif : répare des DNS restés sur ceux du VPN
   if [ -d "$SHARE" ]; then restore_dns >> "$LOG"; fi
@@ -156,6 +158,21 @@ case "$1" in
       rotation=$seconds
     fi
 
+    # Adresses déjà connues des serveurs choisis, si les DNS ne répondent pas
+    if [ -f "$DIR/hosts" ]; then
+      : > "$new/hosts"
+      chmod 600 "$new/hosts"
+      # Le fichier hosts est lu en dernier, après les noms des fichiers .conf
+      awk -F= 'FILENAME != ARGV[ARGC - 1] {
+          if (tolower($1) ~ /^[ \t]*endpoint[ \t]*$/) {
+            v = $2; gsub(/[ \t\r]/, "", v); sub(/:[0-9]+$/, "", v); keep[v] = 1
+          }
+          next
+        }
+        { split($0, part, " "); if (part[1] in keep) print }
+      ' "$new"/*.conf "$DIR/hosts" > "$new/hosts" || true
+    fi
+
     mkdir -p "$(dirname "$LOG")"
     unload
     unload_stats
@@ -164,6 +181,8 @@ case "$1" in
       killswitch_on "" "$new" >> "$LOG" || true
     else
       killswitch_off >> "$LOG" || true
+      # Noms des serveurs résolus tant que l'ancien tunnel fonctionne
+      endpoints "$new" >/dev/null || true
     fi
     down_all
     rm -rf "${DIR:?}"
@@ -227,6 +246,8 @@ EOF
     fi
     # Recharger relance le script et remet le minuteur à zéro
     unload
+    # Demande explicite : elle remplace une reconnexion automatique en attente
+    rm -f "$DIR/request" "$DIR/alerted"
     load
     ;;
   stop)

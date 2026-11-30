@@ -3,12 +3,16 @@
 Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les fichiers `.conf` de votre fournisseur) à intervalle régulier.
 
 - Import de vos fichiers `.conf` et choix des serveurs de la rotation
-- Mode « Serveur unique » : le VPN reste sur le serveur choisi, sans rotation, et s'y reconnecte si le tunnel tombe
+- Mode « Serveur unique » : le VPN reste sur le serveur choisi, sans rotation, et s'y reconnecte si le tunnel tombe ou si le serveur ne répond plus
+- Recherche du serveur le plus rapide à répondre : l'application mesure le temps de réponse (ping) de chaque serveur, VPN arrêté. Ce n'est pas une mesure du débit, et certains serveurs ne répondent pas au ping alors qu'ils fonctionnent
+- Serveur qui ne répond plus : détecté en quelques minutes, puis passage au suivant sans attendre la prochaine rotation. Si aucun ne répond (Internet coupé par exemple), le tunnel reste en place et le VPN reprend tout seul
+- Passage du Wi-Fi au câble (et inversement) : le VPN suit la connexion principale du Mac, vérifiée chaque minute. « Câble » ou « Wi-Fi » s'affiche pour la connexion utilisée par le VPN
 - Carte du monde : position actuelle et circuit des serveurs visités, avec cartes et commandes en Liquid Glass
 - Débit en direct, statistiques par serveur et hors VPN
-- Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe
-- Notifications : serveur injoignable, tunnel tombé, VPN rétabli, et en option chaque changement de serveur (tant que l'application est ouverte)
+- Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe. Les adresses des serveurs désignés par un nom sont gardées pour pouvoir se reconnecter
+- Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, et en option chaque changement de serveur (tant que l'application est ouverte)
 - Icône dans la barre des menus : état du VPN, IP, changement de serveur et arrêt ; l'application y reste quand sa fenêtre est fermée
+- Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
 - Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic
 - Réglages et journal
 

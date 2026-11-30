@@ -58,6 +58,7 @@ struct MenuBarMenu: View {
             Text("IP \(ip.ip)" + ([ip.city, ip.country].compactMap { $0 }.isEmpty ? ""
                 : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", ")))
         }
+        if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
         if model.currentID != nil, model.interval > 0, let last = model.lastChange {
             Text("Prochain changement vers \(last.addingTimeInterval(model.interval).formatted(date: .omitted, time: .shortened))")
         }
@@ -102,6 +103,7 @@ struct MenuBarMenu: View {
     private var headline: String {
         if model.busy { return "Opération en cours…" }
         if model.state == .connected, let name = model.currentName { return "Connecté : \(name)" }
+        if model.state == .waiting, let name = model.tunnelName { return "En attente de connexion : \(name)" }
         return model.state.title
     }
 
@@ -119,6 +121,15 @@ struct MenuBarMenu: View {
 
 /// Fenêtre fermée : l'application reste dans la barre des menus, sans icône dans le Dock
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Ouverte par macOS à la connexion : seulement l'icône, si elle est affichée
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard LoginItem.launchedAtLogin, MenuBarSetting.enabled else { return }
+        // Après coup : la fenêtre peut ne pas être encore créée
+        DispatchQueue.main.async {
+            for window in NSApp.windows where window.canBecomeMain { window.close() }
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !MenuBarSetting.enabled
     }

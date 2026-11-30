@@ -41,39 +41,76 @@ fi
 last=$(cat "$DIR/index" 2>/dev/null || echo -1)
 order=$(cat "$DIR/order" 2>/dev/null || echo sequential)
 
-# Vrai si le tunnel noté dans l'état existe et répond encore
-tunnel_up() {
-  local id iface
-  [ -f "$SHARE/status" ] || return 1
-  IFS=$'\t' read -r id iface _ < "$SHARE/status" || return 1
-  [ -n "$iface" ] && [ "$(cat "$RUN/$id.name" 2>/dev/null)" = "$iface" ] || return 1
-  wg show "$iface" >/dev/null 2>&1
-}
+# Copies temporaires laissées par un lancement interrompu
+rm -f "$DIR"/run/*.conf "$DIR/route-tried"
 
-# Serveur unique : on n'y touche pas, sauf reconnexion demandée depuis l'application
-if [ "$order" = fixed ] && [ ! -f "$DIR/next" ] && tunnel_up; then
+# Session en cours : connectée (status) ou montée mais sans réponse (waiting)
+session="" old_id="" silent="" requested=""
+if read_tunnel "$SHARE/status"; then
+  session="$tun_id-$tun_since" old_id=$tun_id
+elif read_tunnel "$SHARE/waiting"; then
+  session="$tun_id-$tun_since" old_id=$tun_id silent=1
+fi
+
+# Changement demandé par stats.sh parce que le serveur ne répond plus
+if [ -f "$DIR/request" ]; then
+  target="" asked=""
+  { read -r target asked < "$DIR/request"; } 2>/dev/null || true
+  rm -f "$DIR/request"
+  if [ -n "$session" ] && [[ "$asked" =~ ^[0-9]+$ ]]; then
+    age=$(($(date +%s) - asked))
+    if [ "$age" -ge 0 ] && [ "$age" -le 60 ]; then
+      if [ "$target" = "$session" ]; then
+        requested=1 silent=1
+      elif [ ! -f "$DIR/next" ]; then
+        # Un changement a déjà eu lieu entre-temps
+        exit 0
+      fi
+    fi
+  fi
+fi
+
+# Serveur unique : on n'y touche pas, sauf s'il ne répond plus ou si la
+# reconnexion est demandée depuis l'application
+if [ "$order" = fixed ] && [ ! -f "$DIR/next" ] && [ -z "$requested" ] && [ -n "$session" ]; then
   exit 0
 fi
 
 # Compte la fin de la session avant de couper
 record_stats || true
 
-# Rien ne sort en clair pendant le changement de serveur
-if killswitch_enabled; then
-  killswitch_on || true
-else
-  killswitch_off
-fi
+# Rien ne sort en clair pendant le changement de serveur. Les noms des serveurs
+# sont résolus en même temps.
+protect() {
+  if killswitch_enabled; then
+    killswitch_on || true
+  else
+    killswitch_off
+    endpoints >/dev/null
+  fi
+}
+
+# Tunnel muet ou pas de réseau : les DNS ne répondraient pas
+SAVED_FIRST=""
+if [ -n "$silent" ] || ! has_network; then SAVED_FIRST=1; fi
+protect
 
 for conf in "${configs[@]}"; do
   if [ -f "$RUN/$(basename "$conf" .conf).name" ]; then
     wg-quick down "$conf"
   fi
 done
-rm -f "$SHARE/status"
+rm -f "$SHARE/status" "$SHARE/waiting"
 unblock_ipv6
 restore_dns
 backup_dns
+
+# Le serveur a peut-être changé d'adresse : nouvel essai sans le tunnel muet
+if [ -n "$silent" ] && has_network; then
+  SAVED_FIRST=""
+  protect
+fi
+SAVED_FIRST=1
 
 # Liste des serveurs à essayer, dans l'ordre
 queue=()
@@ -98,33 +135,158 @@ if [ -f "$DIR/next" ]; then
   wanted=$(cat "$DIR/next")
   rm -f "$DIR/next"
   for ((i = 0; i < count; i++)); do
-    [ "$(basename "${configs[$i]}" .conf)" = "$wanted" ] && queue=("$i" "${queue[@]}")
+    [ "$(basename "${configs[$i]}" .conf)" = "$wanted" ] || continue
+    rest=()
+    for j in "${queue[@]}"; do
+      [ "$j" -ne "$i" ] && rest+=("$j")
+    done
+    queue=("$i" "${rest[@]}")
   done
 fi
 
-for index in "${queue[@]}"; do
-  conf=${configs[$index]}
-  id=$(basename "$conf" .conf)
-  label=$(awk -F '\t' -v id="$id" '$1 == id { print $2 }' "$SHARE/names.tsv" 2>/dev/null)
-  if wg-quick up "$conf"; then
-    echo "$index" > "$DIR/index"
-    iface=$(cat "$RUN/$id.name" 2>/dev/null)
-    printf '%s\t%s\t%s\n' "$id" "$iface" "$(date +%s)" > "$SHARE/status"
-    chmod 644 "$SHARE/status"
-    say "connecté : ${label:-$id}"
-    block_ipv6
-    if killswitch_enabled; then
-      if [ -n "$iface" ]; then
-        killswitch_on "$iface" || true
-      else
-        say "ÉCHEC : interface du tunnel inconnue, trafic bloqué" >&2
+# Une adresse gardée pour ce nom, entre crochets en IPv6. Au hasard s'il y en a
+# plusieurs : si l'une ne répond plus, une autre sera essayée la fois suivante.
+pick_ip() {
+  local list v4 v6 chosen
+  list=$(saved_ips "$1")
+  v4=$(echo "$list" | grep -E '^[0-9.]+$')
+  v6=$(echo "$list" | grep :)
+  chosen=$v4
+  if [ -z "$v4" ]; then
+    chosen=$v6
+  elif [ -n "$v6" ] && [ -z "$(gateway inet)" ] && [ -n "$(gateway inet6)" ]; then
+    chosen=$v6
+  fi
+  [ -n "$chosen" ] || return 0
+  chosen=$(echo "$chosen" | sed -n "$((RANDOM % $(echo "$chosen" | wc -l) + 1))p")
+  case "$chosen" in
+    *:*) echo "[$chosen]" ;;
+    *) echo "$chosen" ;;
+  esac
+}
+
+# Monte un serveur. Si son adresse est un nom, wg-quick reçoit une copie avec
+# l'adresse déjà résolue : les DNS peuvent être bloqués à ce moment-là.
+mount_server() {
+  local conf="$1" copy line ip changed="" text="" code
+  local pattern='^[[:space:]]*[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][[:space:]]*=[[:space:]]*([A-Za-z0-9.-]+):([0-9]+)[[:space:]]*$'
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $pattern ]]; then
+      ip=$(pick_ip "${BASH_REMATCH[1]}")
+      if [ -n "$ip" ]; then
+        # pick_ip s'exécute à part : BASH_REMATCH est intact
+        line="Endpoint = $ip:${BASH_REMATCH[2]}"
+        changed=1
       fi
     fi
-    exit 0
+    text="$text$line"$'\n'
+  done < "$conf"
+  if [ -z "$changed" ]; then
+    wg-quick up "$conf"
+    return
   fi
-  say "serveur injoignable : ${label:-$id}" >&2
-  restore_dns
+  copy="$DIR/run/$(basename "$conf")"
+  (
+    umask 077
+    mkdir -p "$DIR/run"
+    printf '%s' "$text" > "$copy"
+  )
+  wg-quick up "$copy"
+  code=$?
+  rm -f "$copy"
+  return "$code"
+}
+
+# Le serveur a répondu
+connected() {
+  local id="$1" iface="$2" name
+  printf '%s\t%s\t%s\n' "$id" "$iface" "$(date +%s)" > "$SHARE/status"
+  chmod 644 "$SHARE/status"
+  # Signalés seulement maintenant : si aucun serveur ne répond, le problème
+  # vient plutôt de la connexion Internet
+  if [ ! -f "$DIR/alerted" ]; then
+    for name in "${mute[@]}"; do
+      [ "$name" != "$id" ] && say "serveur injoignable : $(server_label "$name")" >&2
+    done
+  fi
+  say "connecté : $(server_label "$id")"
+  rm -f "$DIR/alerted"
+  if killswitch_enabled; then
+    if [ -n "$iface" ]; then
+      killswitch_on "$iface" || true
+    else
+      say "ÉCHEC : interface du tunnel inconnue, trafic bloqué" >&2
+    fi
+  fi
+  exit 0
+}
+
+# Garde un tunnel sans réponse : rien ne sort avec la vraie adresse, et stats.sh
+# vérifie chaque minute si le serveur répond de nouveau
+hold() {
+  local id="$1" iface="$2"
+  printf '%s\t%s\t%s\n' "$id" "$iface" "$(date +%s)" > "$SHARE/waiting"
+  chmod 644 "$SHARE/waiting"
+  if killswitch_enabled; then killswitch_on "$iface" || true; fi
+  if ! has_network; then
+    say "pas de réseau : tunnel gardé en attente ($(server_label "$id"))"
+  elif [ -f "$DIR/alerted" ]; then
+    say "toujours aucune réponse, tunnel gardé en attente ($(server_label "$id"))"
+  else
+    : > "$DIR/alerted"
+    say "ÉCHEC : aucune réponse, tunnel gardé en attente" >&2
+  fi
+  exit 0
+}
+
+# Serveurs muets essayés avant de s'arrêter : au-delà, c'est sûrement la
+# connexion Internet, et chaque essai prend une vingtaine de secondes
+MAX_MUTE=5
+
+# Serveurs restés sans réponse, dont celui qu'on vient de quitter
+mute=()
+if [ -n "$requested" ] && [ "$order" != fixed ]; then mute=("$old_id"); fi
+
+tries=0 left=${#queue[@]} fallback=""
+for index in "${queue[@]}"; do
+  left=$((left - 1))
+  conf=${configs[$index]}
+  id=$(basename "$conf" .conf)
+  if mount_server "$conf"; then
+    echo "$index" > "$DIR/index"
+    iface=$(cat "$RUN/$id.name" 2>/dev/null)
+    block_ipv6
+    # wg-quick réussit même si le serveur ne répond pas : on le vérifie
+    if [ -z "$iface" ] || probe "$iface" 0; then connected "$id" "$iface"; fi
+    say "sans réponse : $(server_label "$id")"
+    tries=$((tries + 1))
+    if [ "$left" -eq 0 ] || [ "$tries" -ge "$MAX_MUTE" ] || ! has_network; then
+      hold "$id" "$iface"
+    fi
+    mute+=("$id")
+    fallback=$index
+    wg-quick down "$conf"
+    unblock_ipv6
+    restore_dns
+  else
+    say "serveur injoignable : $(server_label "$id")" >&2
+    restore_dns
+  fi
 done
+
+# Les derniers serveurs n'ont pas pu être montés : mieux vaut attendre sur un
+# serveur muet que rester sans tunnel
+if [ -n "$fallback" ]; then
+  id=$(basename "${configs[$fallback]}" .conf)
+  if mount_server "${configs[$fallback]}"; then
+    echo "$fallback" > "$DIR/index"
+    iface=$(cat "$RUN/$id.name" 2>/dev/null)
+    block_ipv6
+    if [ -z "$iface" ]; then connected "$id" ""; fi
+    hold "$id" "$iface"
+  fi
+  restore_dns
+fi
 
 if killswitch_enabled; then
   say "ÉCHEC : aucun serveur joignable, trafic bloqué jusqu'à l'arrêt du VPN" >&2

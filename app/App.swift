@@ -2,6 +2,7 @@ import SwiftUI
 import CoreLocation
 import Charts
 import Combine
+import ServiceManagement
 import UniformTypeIdentifiers
 
 /// Remplace @State, dont la macro n'est pas fournie sans Xcode complet
@@ -63,11 +64,12 @@ extension View {
 
 /// Une couleur et un symbole par état, les mêmes partout dans l'application
 enum VPNState {
-    case connected, noTunnel, off
+    case connected, waiting, noTunnel, off
 
     var color: Color {
         switch self {
         case .connected: .green
+        case .waiting: .blue
         case .noTunnel: .red
         case .off: .orange
         }
@@ -76,6 +78,7 @@ enum VPNState {
     var symbol: String {
         switch self {
         case .connected: "checkmark.shield.fill"
+        case .waiting: "shield.lefthalf.filled"
         case .noTunnel: "exclamationmark.shield.fill"
         case .off: "shield.slash.fill"
         }
@@ -84,6 +87,7 @@ enum VPNState {
     var title: String {
         switch self {
         case .connected: "Connecté"
+        case .waiting: "En attente de connexion"
         case .noTunnel: "Aucun tunnel actif"
         case .off: "VPN arrêté"
         }
@@ -108,7 +112,9 @@ struct StatusIcon: View {
 
 /// État résumé du VPN, partagé par la barre latérale et l'accueil
 extension Model {
-    var state: VPNState { currentID != nil ? .connected : installed ? .noTunnel : .off }
+    var state: VPNState {
+        currentID != nil ? .connected : waiting != nil ? .waiting : installed ? .noTunnel : .off
+    }
     var canApply: Bool { !busy && hasWireGuard && canStart && (!installed || pending) }
 }
 
@@ -226,7 +232,7 @@ struct DashboardView: View {
     private var coordinate: CLLocationCoordinate2D? { CLLocationCoordinate2D(model.ip?.loc) }
 
     /// Faux le temps que l'adresse du nouveau serveur soit relevée
-    private var located: Bool { model.ipChange == model.lastChange }
+    private var located: Bool { model.ipChange == model.session }
 
     /// Position hors VPN, montrée seulement quand le serveur est ailleurs
     private var home: CLLocationCoordinate2D? {
@@ -321,7 +327,12 @@ struct DashboardView: View {
 
     private var pinDetail: String {
         if !located { return "Localisation…" }
-        return model.state == .connected ? "Serveur VPN" : "Vous · sans VPN"
+        return switch model.state {
+        case .connected: "Serveur VPN"
+        // Un tunnel partiel laisse passer une partie du trafic : on ne sait pas par où
+        case .waiting: "VPN en attente"
+        case .noTunnel, .off: "Vous · sans VPN"
+        }
     }
 
     /// Change quand la vue doit être recadrée
@@ -360,19 +371,27 @@ struct DashboardView: View {
     private var statusCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                FlagBadge(name: model.currentName ?? model.ip?.country, size: 52)
+                FlagBadge(name: model.tunnelName ?? model.ip?.country, size: 52)
                     .overlay(alignment: .bottomTrailing) {
                         StatusIcon(state: model.state, size: 24)
                             .overlay(Circle().strokeBorder(.background, lineWidth: 2))
                             .offset(x: 5, y: 4)
                     }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.state.title.uppercased())
-                        .font(.caption.weight(.semibold)).tracking(0.6)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(model.state.color.opacity(0.18), in: Capsule())
-                        .overlay(Capsule().strokeBorder(model.state.color.opacity(0.5)))
-                    Text(model.currentName ?? place ?? "Position inconnue")
+                    HStack(spacing: 8) {
+                        Text(model.state.title.uppercased())
+                            .font(.caption.weight(.semibold)).tracking(0.6)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(model.state.color.opacity(0.18), in: Capsule())
+                            .overlay(Capsule().strokeBorder(model.state.color.opacity(0.5)))
+                        if let uplink = model.uplink {
+                            Label(uplink.title, systemImage: uplink.symbol)
+                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                                .help("Connexion utilisée par le VPN")
+                                .accessibilityLabel("Connexion utilisée par le VPN : \(uplink.title)")
+                        }
+                    }
+                    Text(model.tunnelName ?? place ?? "Position inconnue")
                         .font(.title.weight(.bold)).lineLimit(1)
                     addressLine
                 }
@@ -432,7 +451,7 @@ struct DashboardView: View {
 
     @ViewBuilder private var addressLine: some View {
         if let ip = model.ip {
-            let details = [model.currentName == nil ? nil : place, ip.org].compactMap { $0 }
+            let details = [model.tunnelName == nil ? nil : place, ip.org].compactMap { $0 }
             HStack(spacing: 6) {
                 Text(ip.ip).monospacedDigit().textSelection(.enabled)
                 Button {
@@ -599,13 +618,15 @@ struct TrafficCard: View {
 
     private var tunnelLabel: some View {
         Label {
-            Text(model.interface.map { "Tunnel \($0)" } ?? "Hors tunnel").foregroundStyle(.secondary)
+            Text(model.tunnelInterface.map { "Tunnel \($0)" + (model.waiting == nil ? "" : " · en attente") }
+                 ?? "Hors tunnel").foregroundStyle(.secondary)
         } icon: {
-            Image(systemName: model.interface == nil ? "lock.open.fill" : "lock.fill")
-                .foregroundStyle(model.interface == nil ? VPNState.off.color : VPNState.connected.color)
+            Image(systemName: model.tunnelInterface == nil ? "lock.open.fill" : "lock.fill")
+                .foregroundStyle((model.tunnelInterface == nil ? VPNState.off
+                                  : model.waiting == nil ? .connected : .waiting).color)
         }
             .font(.caption).lineLimit(1)
-            .help(model.interface == nil ? "Débit du réseau local"
+            .help(model.tunnelInterface == nil ? "Débit du réseau local"
                   : "Débit mesuré sur la carte réseau, chiffrement du VPN compris")
     }
 
@@ -697,6 +718,17 @@ struct ServersView: View {
                     Button("Tout décocher") { setAll(false) }
                 } label: { Label("Options", systemImage: "ellipsis.circle") }
                     .disabled(model.library.single)
+                if model.measuring {
+                    ProgressView().controlSize(.small)
+                        .help("Mesure des temps de réponse…")
+                        .accessibilityLabel("Mesure des temps de réponse en cours")
+                } else {
+                    Button { model.measureLatencies() } label: {
+                        Label("Mesurer les temps de réponse", systemImage: "gauge.with.dots.needle.67percent")
+                    }
+                    .disabled(model.busy || model.library.servers.isEmpty)
+                    .help("Mesurer les temps de réponse (VPN arrêté)")
+                }
                 Button(action: add) { Label("Ajouter", systemImage: "plus") }
                     .help("Ajouter des fichiers .conf (⌘O)")
             }
@@ -712,10 +744,15 @@ struct ServersView: View {
     }
 
     private var list: some View {
-        List {
+        let fastest = model.fastest
+        let best = Set(fastest.map(\.id))
+        return List {
+            if let date = model.latencyDate {
+                Section { summary(fastest, date) }
+            }
             Section {
                 ForEach($model.library.servers) { $server in
-                    row($server)
+                    row($server, fastest: best.contains(server.id))
                 }
                 .onMove { model.library.servers.move(fromOffsets: $0, toOffset: $1) }
             } header: {
@@ -733,7 +770,73 @@ struct ServersView: View {
         .listStyle(.inset)
     }
 
-    private func row(_ binding: Binding<Server>) -> some View {
+    /// Résultat de la dernière mesure. Rien n'est changé sans un clic.
+    private func summary(_ fastest: [Server], _ date: Date) -> some View {
+        let time = fastest.first.flatMap { model.latencies[$0.id]?.milliseconds }
+        let measured = model.latencies.values.filter { $0.milliseconds != nil }.count
+        let title: String
+        if let first = fastest.first, let time {
+            title = fastest.count == 1 ? "Le plus rapide à répondre : \(first.name) (\(time) ms)"
+                : "\(fastest.count) serveurs à égalité (\(time) ms)"
+        } else {
+            title = measured == 0 ? "Aucun serveur ne répond au ping" : "Un seul serveur mesuré"
+        }
+        let detail = fastest.isEmpty
+            ? "Impossible de comparer. Un serveur sans réponse au ping peut quand même fonctionner."
+            : "Temps de réponse seulement, pas le débit. Un serveur sans réponse au ping peut quand même fonctionner."
+        // En rotation, se connecter à un seul serveur arrête la rotation : le bouton le dit
+        let action = model.library.single ? "Se connecter" : "Rester sur ce serveur"
+        return HStack(spacing: 12) {
+            Image(systemName: "gauge.with.dots.needle.67percent")
+                .font(.title2).foregroundStyle(fastest.isEmpty ? Color.secondary : Color.accentColor)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold))
+                Text("\(detail) Mesuré à \(date.formatted(date: .omitted, time: .shortened)).")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if fastest.count == 1, let server = fastest.first {
+                if !(model.singleRunning && model.connectedServer == server.id) {
+                    Button(action) { model.connectOnly(server) }.disabled(!canConnect)
+                }
+            } else if !fastest.isEmpty {
+                Menu(model.library.single ? "Se connecter à" : "Rester sur") {
+                    ForEach(fastest) { server in
+                        Button(server.name) { model.connectOnly(server) }
+                    }
+                }
+                .fixedSize().disabled(!canConnect)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func latencyLabel(_ latency: Latency, fastest: Bool) -> some View {
+        switch latency {
+        case .time:
+            HStack(spacing: 4) {
+                if fastest { Image(systemName: "gauge.with.dots.needle.67percent").accessibilityHidden(true) }
+                Text("\(latency.milliseconds ?? 0) ms").monospacedDigit()
+            }
+            .font(.callout.weight(fastest ? .semibold : .regular))
+            .foregroundStyle(fastest ? Color.accentColor : Color.secondary)
+            .help(fastest ? "Temps de réponse le plus court" : "Temps de réponse")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Temps de réponse : \(latency.milliseconds ?? 0) millisecondes"
+                                + (fastest ? ", le plus court" : ""))
+        case .silent:
+            Text("Pas de réponse").font(.callout).foregroundStyle(.tertiary)
+                .help("Ce serveur n'a pas assez répondu au ping pour être comparé. Il peut quand même fonctionner.")
+        case .unreachable:
+            Text("Non mesuré").font(.callout).foregroundStyle(.tertiary)
+                .help("Adresse introuvable, ou impossible à joindre avec cette connexion")
+        }
+    }
+
+    private func row(_ binding: Binding<Server>, fastest: Bool) -> some View {
         let server = binding.wrappedValue
         let id = activeID(server)
         let single = model.library.single
@@ -750,6 +853,7 @@ struct ServersView: View {
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
+            if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
             if connected {
                 Label("Connecté", systemImage: VPNState.connected.symbol)
                     .font(.callout.weight(.semibold)).foregroundStyle(.green)
@@ -894,6 +998,7 @@ struct SettingsPage: View {
     @AppStorage(Notifier.alertsKey) private var notifyAlerts = true
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
     @AppStorage(MenuBarSetting.key) private var menuBar = true
+    @StateObject private var loginItem = LoginItem()
     @EnvironmentObject var updater: Updater
     @AppStorage(Updater.autoKey) private var autoUpdate = true
     private let presets = [5, 10, 15, 30, 60, 120]
@@ -914,6 +1019,7 @@ struct SettingsPage: View {
                 killSwitch
                 notifications
                 menuBarCard
+                loginCard
                 updates
                 wireGuard
                 uninstall
@@ -926,6 +1032,11 @@ struct SettingsPage: View {
             Button("Désinstaller", role: .destructive) { model.uninstall() }
         } message: {
             Text("Le VPN sera coupé.")
+        }
+        .onAppear { loginItem.refresh() }
+        // Au retour des Réglages Système, où ce choix peut aussi être changé
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refresh()
         }
     }
 
@@ -1054,7 +1165,7 @@ struct SettingsPage: View {
         SettingsCard(symbol: "bell.badge.fill", color: .red, title: "Notifications",
                      subtitle: "Envoyées tant que VPN Rotate est ouverte, même en arrière-plan.") {
             notifyToggle($notifyAlerts, "Alertes",
-                         "Serveur injoignable, plus aucun serveur disponible, tunnel tombé, VPN rétabli.")
+                         "Serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli.")
             Divider()
             notifyToggle($notifyChanges, "Changements de serveur",
                          "À chaque rotation, quand la fenêtre n'est pas au premier plan.")
@@ -1087,6 +1198,39 @@ struct SettingsPage: View {
                 }
             }
             .toggleStyle(.switch)
+        }
+    }
+
+    private var loginCard: some View {
+        SettingsCard(symbol: "power", color: .mint, title: "Ouverture automatique",
+                     subtitle: "Les notifications et les relevés hors VPN commencent dès l'ouverture de votre session.") {
+            Toggle(isOn: Binding(get: { loginItem.requested }, set: { loginItem.set($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ouvrir VPN Rotate à la connexion au Mac")
+                    Text(!loginItem.inApplications && !loginItem.requested
+                         ? "Placez d'abord VPN Rotate dans le dossier Applications, puis ouvrez-la de là."
+                         : menuBar ? "Seule l'icône de la barre des menus apparaît, sans la fenêtre."
+                         : "La fenêtre s'ouvre, car l'icône de la barre des menus est désactivée.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            // Toujours possible de désactiver, même depuis un autre dossier
+            .disabled(!loginItem.inApplications && !loginItem.requested)
+            if loginItem.status == .requiresApproval {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text("macOS attend votre accord pour ouvrir VPN Rotate.").font(.callout)
+                    Spacer()
+                    Button("Ouvrir les réglages") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            }
+            if let error = loginItem.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -1222,6 +1366,8 @@ struct LogEntry {
 
     var style: (symbol: String, color: Color) {
         if message.contains("ÉCHEC") || message.contains("injoignable") { return ("xmark.octagon.fill", .red) }
+        if ["sans réponse", "toujours ", "pas de réseau", "la reconnexion n'a pas pu", "le VPN n'a pas pu"]
+            .contains(where: message.hasPrefix) { return ("exclamationmark.triangle.fill", .orange) }
         if message.contains(" KO") { return ("exclamationmark.triangle.fill", .orange) }
         if message.hasPrefix("connecté") { return ("checkmark.circle.fill", .green) }
         if message.hasPrefix("VPN arrêté") || message.hasPrefix("rotation arrêtée") { return ("stop.circle.fill", .secondary) }
@@ -1381,7 +1527,7 @@ struct SidebarStatus: View {
     }
 
     private var detail: String? {
-        if let name = model.currentName { return name }
+        if let name = model.tunnelName { return name }
         if model.singleRunning { return "Serveur unique" }
         if model.installed { return "Rotation toutes les \(Int(model.interval / 60)) min" }
         return nil
@@ -1479,7 +1625,8 @@ struct RootView: View {
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.add(urls) }
         }
-        .task { await model.fetchIP() }
+        // Tâche à part : elle continue si la fenêtre se referme aussitôt (ouverture à la connexion au Mac)
+        .onAppear { Task { await model.fetchIP() } }
         // Fenêtre ouverte : icône dans le Dock. Fermée : seulement la barre des menus
         .onAppear { NSApp.setActivationPolicy(.regular) }
         .onDisappear { if menuBar { NSApp.setActivationPolicy(.accessory) } }
