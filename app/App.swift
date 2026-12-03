@@ -1052,6 +1052,11 @@ struct ServersView: View {
                     .foregroundStyle(dimmed ? .secondary : .primary)
                 let detail = subtitle(server)
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if let id, let until = model.benched[id], until > .now {
+                    Label("Mis de côté jusqu'\(benchedTime(until))", systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                        .help("Plusieurs pannes en 24 h : ce serveur est essayé en dernier jusque-là")
+                }
             }
             Spacer()
             if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
@@ -1102,6 +1107,12 @@ struct ServersView: View {
     }
 
     private var canConnect: Bool { !model.busy && model.hasWireGuard }
+
+    /// « à 14:05 », ou « à demain 14:05 »
+    private func benchedTime(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? "à \(time)" : "à demain \(time)"
+    }
 
     private func subtitle(_ server: Server) -> String {
         let country = countryCode(in: server.name).map(countryName)

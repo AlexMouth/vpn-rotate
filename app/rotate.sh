@@ -137,6 +137,22 @@ else
   done
 fi
 
+# Serveurs souvent en panne, mis de côté 24 h : essayés en dernier
+if [ "$order" != fixed ] && [ -f "$SHARE/benched" ]; then
+  benched=$(awk -v now="$(date +%s)" '$2 > now { print $1 }' "$SHARE/benched")
+  if [ -n "$benched" ]; then
+    kept=() later=()
+    for i in "${queue[@]}"; do
+      if grep -qxF -- "$(basename "${configs[$i]}" .conf)" <<< "$benched"; then
+        later+=("$i")
+      else
+        kept+=("$i")
+      fi
+    done
+    queue=("${kept[@]}" "${later[@]}")
+  fi
+fi
+
 # Serveur demandé explicitement depuis l'application : essayé en premier
 if [ -f "$DIR/next" ]; then
   wanted=$(cat "$DIR/next")
@@ -204,6 +220,38 @@ mount_server() {
   return "$code"
 }
 
+# Pannes des dernières 24 h, une ligne « serveur date » chacune. Notées
+# seulement quand un autre serveur a répondu : sinon, c'est plutôt Internet.
+# Deux pannes en 24 h mettent le serveur de côté jusqu'à 24 h après la dernière.
+BENCH_AFTER=2
+BENCH_FOR=86400
+record_failures() {
+  local id="$1" name now seen=" " before
+  [ "$order" = fixed ] && return 0
+  now=$(date +%s)
+  for name in "${mute[@]}" "${down[@]}"; do
+    [ -n "$name" ] && [ "$name" != "$id" ] || continue
+    case "$seen" in *" $name "*) continue ;; esac
+    seen="$seen$name "
+    echo "$name $now" >> "$DIR/failures"
+  done
+  [ -f "$DIR/failures" ] || return 0
+  before=$(awk -v now="$now" '$2 > now { print $1 }' "$SHARE/benched" 2>/dev/null)
+  # Le serveur qui vient de répondre repart de zéro
+  awk -v cut="$((now - BENCH_FOR))" -v id="$id" '$2 > cut && $1 != id' \
+    "$DIR/failures" > "$DIR/failures.new"
+  mv -f "$DIR/failures.new" "$DIR/failures"
+  awk -v n="$BENCH_AFTER" -v span="$BENCH_FOR" '
+    { count[$1]++; if ($2 > last[$1]) last[$1] = $2 }
+    END { for (s in count) if (count[s] >= n) print s, last[s] + span }
+  ' "$DIR/failures" > "$SHARE/benched.new"
+  chmod 644 "$SHARE/benched.new"
+  mv -f "$SHARE/benched.new" "$SHARE/benched"
+  while read -r name _; do
+    grep -qxF -- "$name" <<< "$before" || say "mis de côté pour 24 h (pannes répétées) : $(server_label "$name")"
+  done < "$SHARE/benched"
+}
+
 # Le serveur a répondu
 connected() {
   local id="$1" iface="$2" name
@@ -217,6 +265,7 @@ connected() {
     done
   fi
   say "connecté : $(server_label "$id")"
+  record_failures "$id"
   rm -f "$DIR/alerted"
   if killswitch_enabled; then
     if [ -n "$iface" ]; then
@@ -252,6 +301,8 @@ MAX_MUTE=5
 
 # Serveurs restés sans réponse, dont celui qu'on vient de quitter
 mute=()
+# Serveurs qui n'ont pas pu être montés
+down=()
 if [ -n "$requested" ] && [ "$order" != fixed ]; then mute=("$old_id"); fi
 
 tries=0 left=${#queue[@]} fallback=""
@@ -277,6 +328,7 @@ for index in "${queue[@]}"; do
     restore_dns
   else
     say "serveur injoignable : $(server_label "$id")" >&2
+    down+=("$id")
     restore_dns
   fi
 done

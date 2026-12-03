@@ -260,6 +260,8 @@ final class Model: ObservableObject {
     /// Durée entre deux changements ; 0 : serveur unique, sans rotation
     @Published var interval: TimeInterval = 1800
     @Published var activeNames: [String: String] = [:]
+    /// Serveurs mis de côté après des pannes répétées, avec la fin de la mise à l'écart
+    @Published var benched: [String: Date] = [:]
     @Published var log: [String] = []
     @Published var stats: [ServerStat] = []
     @Published var statsSince: Date?
@@ -747,6 +749,18 @@ final class Model: ObservableObject {
                 if parts.count == 2 { names[String(parts[0])] = String(parts[1]) }
             }
             assign(\.activeNames, names)
+        }
+
+        let benchedPath = share + "/benched"
+        if changed(benchedPath) {
+            var until: [String: Date] = [:]
+            for line in contents(benchedPath).split(separator: "\n") {
+                let parts = line.split(separator: " ")
+                if parts.count == 2, let epoch = TimeInterval(parts[1]) {
+                    until[String(parts[0])] = Date(timeIntervalSince1970: epoch)
+                }
+            }
+            assign(\.benched, until)
         }
 
         func fields(_ file: String) -> [String] {
