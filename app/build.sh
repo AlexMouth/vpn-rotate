@@ -7,7 +7,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Optimisé pour la taille : modules compilés ensemble, code inutilisé et symboles retirés
 xcrun swiftc -parse-as-library -Osize -wmo -Xlinker -dead_strip -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
-  app/App.swift app/Model.swift app/History.swift app/Stats.swift app/Circuit.swift app/WorldMap.swift app/Notifier.swift app/MenuBar.swift app/Glass.swift app/Updater.swift app/Uplink.swift app/LoginItem.swift app/Latency.swift app/Groups.swift app/Hotkey.swift -o "$APP/Contents/MacOS/VPNRotation"
+  app/App.swift app/Model.swift app/History.swift app/Stats.swift app/Circuit.swift app/WorldMap.swift app/Notifier.swift app/MenuBar.swift app/Glass.swift app/Updater.swift app/Uplink.swift app/LoginItem.swift app/Latency.swift app/Groups.swift app/Hotkey.swift app/Panel.swift -o "$APP/Contents/MacOS/VPNRotation"
 xcrun strip -rSTx "$APP/Contents/MacOS/VPNRotation" 2>/dev/null
 cp app/AppIcon.icns app/countries.bin "$APP/Contents/Resources/"
 cp app/install.sh app/control.sh app/rotate.sh app/net.sh app/stats.sh "$APP/Contents/Resources/"

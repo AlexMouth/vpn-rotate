@@ -255,7 +255,11 @@ struct DashboardView: View {
     @StateObject private var map = WorldMapController()
     @StateObject private var selection = Box<Int?>(nil)
     @AppStorage("showCircuit") private var showCircuit = false
-    let showServers: () -> Void
+    /// Largeur occupée à gauche par les panneaux : la carte se centre à droite
+    var leading: CGFloat = 0
+    /// Panneau des serveurs ouvert : la carte montre leurs pays
+    var serversOpen = false
+    @ObservedObject var preview: MapPreview
 
     private var coordinate: CLLocationCoordinate2D? { CLLocationCoordinate2D(model.ip?.loc) }
 
@@ -298,8 +302,15 @@ struct DashboardView: View {
         let link = home.flatMap { home in coordinate.map { [home, $0] } }
         let lines = showCircuit ? circuitMap.lines
             : link.map { [MapLine(id: "home", points: $0, color: VPNState.connected.color, width: 3, dash: [2, 8])] } ?? []
-        return WorldMap(controller: map, highlight: connectedCountry, lines: lines) { project in
-            if showCircuit {
+        return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines) { project in
+            if serversOpen {
+                ForEach(serverCountries, id: \.self) { code in
+                    if let point = countryCoordinate(code) {
+                        ServerDot(hovered: preview.country == code).mapMarker(at: point, project)
+                    }
+                }
+            }
+            if showCircuit && !serversOpen {
                 circuitMap.markers(project)
             } else {
                 if let home { HomeDot().mapMarker(at: home, project) }
@@ -313,8 +324,19 @@ struct DashboardView: View {
         // dessus gardent l'apparence du système
         .environment(\.colorScheme, .dark)
         // Les cartes réservent leur place : le repère reste centré dans la zone libre
-        .safeAreaInset(edge: .top, spacing: 0) { statusCard.padding(14) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !serversOpen { bottomBar }
+        }
+        .safeAreaInset(edge: .leading, spacing: 0) { Color.clear.frame(width: leading) }
+        .onChange(of: cameraKey, initial: true) {
+            // Pas de mouvement tant que la nouvelle position n'est pas connue
+            if showCircuit || located || serversOpen { recenter() }
+        }
+        // Une nouvelle rotation renumérote les passages
+        .onChange(of: model.circuit.first?.start) { selection.value = nil }
+    }
+
+    private var bottomBar: some View {
             VStack(alignment: .trailing, spacing: 8) {
                 HStack {
                     Picker("Vue de la carte", selection: $showCircuit) {
@@ -336,13 +358,34 @@ struct DashboardView: View {
                 }
             }
             .padding(14)
+    }
+
+    /// Pays des serveurs de la liste, chacun une fois
+    private var serverCountries: [String] {
+        var seen = Set<String>()
+        return model.library.servers.compactMap { countryCode(in: $0.name) }.filter { seen.insert($0).inserted }
+    }
+
+    /// Cadre tous les pays des serveurs
+    private var serversRegion: MapRegion? {
+        let points = serverCountries.compactMap(countryCoordinate)
+        guard let south = points.map(\.latitude).min(), let north = points.map(\.latitude).max()
+        else { return nil }
+        // Le monde fait le tour : on coupe là où l'écart entre deux pays est le plus grand
+        // (souvent le Pacifique), pour garder la zone la plus étroite
+        let longitudes = points.map(\.longitude).sorted()
+        var west = longitudes[0], span = longitudes[longitudes.count - 1] - longitudes[0]
+        for i in 1..<max(1, longitudes.count) where 360 - (longitudes[i] - longitudes[i - 1]) < span {
+            span = 360 - (longitudes[i] - longitudes[i - 1])
+            west = longitudes[i]
         }
-        .onChange(of: cameraKey, initial: true) {
-            // Pas de mouvement tant que la nouvelle position n'est pas connue
-            if showCircuit || located { recenter() }
-        }
-        // Une nouvelle rotation renumérote les passages
-        .onChange(of: model.circuit.first?.start) { selection.value = nil }
+        var center = west + span / 2
+        if center > 180 { center -= 360 }
+        return MapRegion(
+            center: CLLocationCoordinate2D(latitude: max(-65, min(65, (south + north) / 2)),
+                                           longitude: center),
+            latitudeDelta: min(120, max(20, (north - south) * 1.6)),
+            longitudeDelta: min(340, max(30, span * 1.25)))
     }
 
     // MARK: Carte
@@ -366,6 +409,7 @@ struct DashboardView: View {
 
     /// Change quand la vue doit être recadrée
     private var cameraKey: String {
+        if serversOpen { return "servers|" + serverCountries.joined(separator: ",") }
         if showCircuit {
             let places = circuit.stops.map { "\($0.name)@\($0.coordinate.latitude),\($0.coordinate.longitude)" }
             return "circuit|\(selection.value ?? 0)|\(model.homeLocation ?? "")|" + places.joined(separator: "|")
@@ -376,7 +420,8 @@ struct DashboardView: View {
 
     private func recenter() {
         let chosen = selection.value.flatMap { id in model.circuit.first { $0.id == id }?.name }
-        let target = showCircuit ? circuit.region(highlighting: chosen)
+        let target = serversOpen ? serversRegion
+            : showCircuit ? circuit.region(highlighting: chosen)
             : coordinate.map { MapRegion(showing: $0, and: home) }
         guard let target else { return }
         map.show(target, animated: !reduceMotion)
@@ -394,204 +439,21 @@ struct DashboardView: View {
         .help("Recentrer la carte")
         .accessibilityLabel("Recentrer la carte")
     }
+}
 
-    // MARK: État
+/// Pays où se trouve au moins un serveur de la liste
+struct ServerDot: View {
+    let hovered: Bool
 
-    private var statusCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                FlagBadge(name: model.tunnelName ?? model.ip?.country, size: 52)
-                    .overlay(alignment: .bottomTrailing) {
-                        StatusIcon(state: model.state, size: 24)
-                            .overlay(Circle().strokeBorder(.background, lineWidth: 2))
-                            .offset(x: 5, y: 4)
-                    }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(model.state.title.uppercased())
-                            .font(.caption.weight(.semibold)).tracking(0.6)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(model.state.color.opacity(0.18), in: Capsule())
-                            .overlay(Capsule().strokeBorder(model.state.color.opacity(0.5)))
-                        if let uplink = model.uplink {
-                            Label(uplink.title, systemImage: uplink.symbol)
-                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                                .help("Connexion utilisée par le VPN")
-                                .accessibilityLabel("Connexion utilisée par le VPN : \(uplink.title)")
-                        }
-                    }
-                    Text(model.tunnelName ?? place ?? "Position inconnue")
-                        .font(.title.weight(.bold)).lineLimit(1)
-                    addressLine
-                }
-                Spacer(minLength: 8)
-                if model.state == .paused, let pause = model.paused, pause.end > Date() {
-                    Countdown(live: model.live, since: pause.start, interval: pause.end.timeIntervalSince(pause.start),
-                              event: "Reprise du VPN", help: "Temps avant la reprise du VPN")
-                } else if model.installed, model.interval > 0, let last = model.lastChange {
-                    Countdown(live: model.live, since: last, interval: model.interval)
-                }
-            }
-            modeRow
-            if model.state == .paused, let text = model.resumeText { pauseWarning(text) }
-            actions
-        }
-        .floatingCard()
-    }
-
-    private func pauseWarning(_ resume: String) -> some View {
-        Label {
-            Text("Votre vraie adresse est visible" + (model.applied?.killSwitch ?? true
-                 ? ", et le blocage hors VPN est levé. " : ". ") + resume + ".")
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "eye.fill").foregroundStyle(VPNState.paused.color)
-        }
-        .font(.callout)
-    }
-
-    private var modeRow: some View {
-        HStack(spacing: 10) {
-            Picker("Mode de connexion", selection: Binding(get: { model.library.single },
-                                                           set: { model.setSingle($0) })) {
-                Text("Rotation").tag(false)
-                Text("Serveur unique").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .disabled(model.busy)
-            Text(model.library.single ? "Reste sur le même serveur"
-                 : "\(model.enabledCount) serveurs · toutes les \(model.library.minutes) min")
-                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-
-    /// Serveur unique : s'y connecte tout de suite si le VPN tourne, sinon le choisit seulement
-    private func singleMenu(compact: Bool = false) -> some View {
-        let chosen = model.library.selected.first
-        return Menu {
-            FavoritesFirst(items: model.library.servers, id: \.id, favorite: \.favorite) { server in
-                Button {
-                    if model.installed { model.connectOnly(server) } else { model.library.singleServer = server.id }
-                } label: {
-                    Text([countryCode(in: server.name).map(flag), server.name].compactMap { $0 }.joined(separator: " "))
-                }
-                .disabled(model.installed
-                          ? !model.hasWireGuard || (model.singleRunning && server.id == model.connectedServer)
-                          : server.id == chosen?.id)
-            }
-        } label: {
-            Label(model.installed ? (compact ? "Serveurs" : "Choisir un serveur")
-                    : chosen?.name ?? "Choisir un serveur",
-                  systemImage: "list.bullet").lineLimit(1)
-        }
-        .frame(maxWidth: 240, alignment: .leading)
-        .fixedSize(horizontal: model.installed || chosen == nil, vertical: false)
-    }
-
-    private var place: String? {
-        guard let ip = model.ip else { return nil }
-        let parts = [ip.city, ip.country.map(countryName)].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
-    }
-
-    @ViewBuilder private var addressLine: some View {
-        if let ip = model.ip {
-            let details = [model.tunnelName == nil ? nil : place, ip.org].compactMap { $0 }
-            HStack(spacing: 6) {
-                Text(ip.ip).monospacedDigit().textSelection(.enabled)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(ip.ip, forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless).help("Copier l'adresse IP")
-                    .accessibilityLabel("Copier l'adresse IP")
-                if !details.isEmpty { Text("·  " + details.joined(separator: "  ·  ")).lineLimit(1) }
-                if model.sameIP {
-                    Label("Inchangée", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .help("Ce serveur sort avec la même adresse IP que le précédent : le changement n'a pas changé l'adresse")
-                }
-            }
-            .font(.callout).foregroundStyle(.secondary)
-        } else {
-            Text(model.ipError ? "Adresse IP indisponible" : "Recherche de l'adresse IP…")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    /// VPN installé. Version compacte : petite fenêtre avec une barre latérale large
-    private func runningActions(compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            let paused = model.state == .paused
-            Button { model.changeNow() } label: {
-                paused ? Label("Reprendre", systemImage: "play.fill")
-                    : model.singleRunning ? Label("Reconnecter", systemImage: "arrow.clockwise")
-                    : Label("Serveur suivant", systemImage: "forward.fill")
-            }
-            .glassProminentButton()
-            .keyboardShortcut("r")
-            .help(paused ? "Terminer la pause et relancer le VPN (⌘R)"
-                  : model.singleRunning ? "Couper puis relancer la connexion à ce serveur (⌘R)"
-                  : "Changer de serveur maintenant (⌘R)")
-            if model.library.single {
-                singleMenu(compact: compact)
-            } else if !model.pending && !model.activeNames.isEmpty {
-                Menu {
-                    FavoritesFirst(items: model.activeNames.keys.sorted(), id: \.self,
-                                   favorite: { model.isFavorite(installed: $0) }) { id in
-                        Button { model.changeNow(id) } label: {
-                            let name = model.activeNames[id] ?? id
-                            Text([countryCode(in: name).map(flag), name].compactMap { $0 }.joined(separator: " "))
-                        }
-                        .disabled(id == model.currentID)
-                    }
-                } label: { Label(compact ? "Serveurs" : "Choisir un serveur", systemImage: "list.bullet") }
-                    .fixedSize()
-            }
-            Spacer()
-            Menu { PauseChoices(model: model) } label: {
-                if compact {
-                    Image(systemName: "pause.fill").accessibilityLabel("Pause")
-                } else {
-                    Label("Pause", systemImage: "pause.fill")
-                }
-            }
-            .fixedSize()
-            .disabled(!model.canPause)
-            .help(model.canPause || model.busy ? "Couper le VPN un moment ; il reprend tout seul"
-                  : "Appliquez d'abord la mise à jour pour pouvoir mettre le VPN en pause")
-            Button(role: .destructive) { model.stop() } label: { Label("Arrêter", systemImage: "stop.fill") }
-                .glassButton()
-                .help("Couper le VPN")
-        }
-    }
-
-    @ViewBuilder private var actions: some View {
-        HStack(spacing: 10) {
-            if model.installed {
-                ViewThatFits(in: .horizontal) {
-                    runningActions(compact: false)
-                    runningActions(compact: true)
-                }
-            } else if model.canStart || (model.library.single && !model.library.servers.isEmpty) {
-                Button { model.apply() } label: {
-                    Label(model.library.single ? "Se connecter" : "Démarrer la rotation", systemImage: "play.fill")
-                }
-                .glassProminentButton()
-                .disabled(!model.canApply)
-                if model.library.single { singleMenu() }
-                Text("Quittez d'abord toute autre application VPN.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                Button(action: showServers) { Label("Ajouter des serveurs", systemImage: "plus") }
-                    .glassProminentButton()
-                Text(model.library.single ? "Ajoutez un serveur pour démarrer le VPN."
-                     : "Cochez au moins 2 serveurs pour démarrer la rotation.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .controlSize(.large)
-        .disabled(model.busy)
+    var body: some View {
+        Circle()
+            .fill(hovered ? Color.accentColor : .white)
+            .frame(width: hovered ? 14 : 9, height: hovered ? 14 : 9)
+            .overlay(Circle().strokeBorder(.black.opacity(0.35), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.4), radius: 3)
+            .animation(.snappy(duration: 0.2), value: hovered)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -758,7 +620,10 @@ struct ServersView: View {
     @StateObject private var frozen = Box<[UUID: String]>([:])
     @FocusState private var editing: UUID?
     @AppStorage("groupByCountry") private var byCountry = false
+    /// Pays survolé, montré sur la carte
+    @ObservedObject var preview: MapPreview
     let add: () -> Void
+    let close: () -> Void
 
     var body: some View {
         Group {
@@ -793,30 +658,10 @@ struct ServersView: View {
             model.add(urls)
             return true
         } isTargeted: { dropping.value = $0 }
-        .toolbar {
-            ToolbarItemGroup {
-                Menu { displayChoices } label: {
-                    Label("Affichage", systemImage: groups.existing(filter.value) == .all
-                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }
-                .disabled(model.library.servers.isEmpty)
-                .help("Filtrer les serveurs ou les regrouper par pays")
-                Menu { rotationChoices } label: { Label("Choisir la rotation", systemImage: "checklist") }
-                    .disabled(model.library.single || model.library.servers.isEmpty)
-                    .help("Choisir les serveurs de la rotation : favoris, continent ou pays")
-                if model.measuring {
-                    ProgressView().controlSize(.small)
-                        .help("Mesure des temps de réponse…")
-                        .accessibilityLabel("Mesure des temps de réponse en cours")
-                } else {
-                    Button { model.measureLatencies() } label: {
-                        Label("Mesurer les temps de réponse", systemImage: "gauge.with.dots.needle.67percent")
-                    }
-                    .disabled(model.busy || model.library.servers.isEmpty)
-                    .help("Mesurer les temps de réponse (VPN arrêté)")
-                }
-                Button(action: add) { Label("Ajouter", systemImage: "plus") }
-                    .help("Ajouter des fichiers .conf (⌘O)")
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                header.frame(height: 56)
+                Divider()
             }
         }
         .confirmationDialog("Retirer « \(removal.value?.name ?? "") » ?",
@@ -826,6 +671,60 @@ struct ServersView: View {
             Button("Retirer", role: .destructive) { model.remove(server) }
         } message: { _ in
             Text("La copie du fichier .conf gardée par l'application sera supprimée. Votre fichier d'origine n'est pas touché.")
+        }
+    }
+
+    /// Retour à la carte, titre et outils : la fenêtre n'a plus de barre de titre
+    private var header: some View {
+        ZStack {
+            WindowDragArea()
+            HStack(spacing: 4) {
+                Button(action: close) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .background(.quaternary, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Revenir à la carte (Échap)")
+                .accessibilityLabel("Revenir à la carte")
+                Text("Serveurs").font(.title2.weight(.bold)).padding(.leading, 6)
+                Text("\(model.library.servers.count)").font(.title3).foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Group {
+                    Menu { displayChoices } label: {
+                        Image(systemName: groups.existing(filter.value) == .all
+                              ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .disabled(model.library.servers.isEmpty)
+                    .help("Filtrer les serveurs ou les regrouper par pays")
+                    .accessibilityLabel("Affichage")
+                    Menu { rotationChoices } label: { Image(systemName: "checklist") }
+                        .disabled(model.library.single || model.library.servers.isEmpty)
+                        .help("Choisir les serveurs de la rotation : favoris, continent ou pays")
+                        .accessibilityLabel("Choisir la rotation")
+                    if model.measuring {
+                        ProgressView().controlSize(.small).frame(width: 30)
+                            .help("Mesure des temps de réponse…")
+                            .accessibilityLabel("Mesure des temps de réponse en cours")
+                    } else {
+                        Button { model.measureLatencies() } label: {
+                            Image(systemName: "gauge.with.dots.needle.67percent")
+                        }
+                        .disabled(model.busy || model.library.servers.isEmpty)
+                        .help("Mesurer les temps de réponse (VPN arrêté)")
+                        .accessibilityLabel("Mesurer les temps de réponse")
+                    }
+                    Button(action: add) { Image(systemName: "plus") }
+                        .help("Ajouter des fichiers .conf (⌘O)")
+                        .accessibilityLabel("Ajouter des serveurs")
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .buttonStyle(.borderless)
+                .font(.system(size: 15))
+                .frame(width: 30, height: 28)
+            }
+            .padding(.horizontal, 14)
         }
     }
 
@@ -1093,6 +992,10 @@ struct ServersView: View {
                 .accessibilityLabel("Retirer \(server.name)")
         }
         .padding(.vertical, 6)
+        .onHover { inside in
+            let code = countryCode(in: server.name)
+            if inside { preview.country = code } else if preview.country == code { preview.country = nil }
+        }
         .contextMenu {
             if single {
                 if !connected { Button("Se connecter") { model.connectOnly(server) }.disabled(!canConnect) }
@@ -1766,14 +1669,26 @@ struct LogPage: View {
                 }
             }
         }
-        .searchable(text: $search.value, prompt: "Rechercher")
-        .toolbar {
-            ToolbarItemGroup {
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Rechercher", text: $search.value).textFieldStyle(.plain)
+                    if !search.value.isEmpty {
+                        Button { search.value = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                            .accessibilityLabel("Effacer la recherche")
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .frame(maxWidth: 280)
+                Spacer()
                 Picker("Affichage", selection: $detailed.value) {
                     Text("Événements").tag(false)
                     Text("Tout").tag(true)
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(shown.map(\.line).joined(separator: "\n"), forType: .string)
@@ -1781,6 +1696,8 @@ struct LogPage: View {
                     .help("Copier les lignes affichées")
                     .disabled(shown.isEmpty)
             }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 }
@@ -1788,60 +1705,16 @@ struct LogPage: View {
 // MARK: - Fenêtre
 
 enum Page: String, CaseIterable, Identifiable {
-    case home = "Accueil", servers = "Serveurs", stats = "Statistiques", settings = "Réglages", log = "Journal"
+    case home = "Carte", servers = "Serveurs", stats = "Statistiques", settings = "Réglages", log = "Journal"
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .home: "globe.europe.africa.fill"
+        case .home: "map"
         case .servers: "server.rack"
         case .stats: "chart.bar.fill"
         case .settings: "gearshape"
         case .log: "list.bullet.rectangle"
         }
-    }
-}
-
-struct SidebarStatus: View {
-    @EnvironmentObject var model: Model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if model.busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    StatusIcon(state: model.state)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.busy ? "En cours…" : model.state.title).font(.callout.weight(.semibold))
-                    if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-            }
-            if !model.installed {
-                wide("Démarrer", "play.fill") { model.apply() }
-                    .buttonStyle(.borderedProminent).disabled(!model.canApply)
-                    .help(!model.canStart ? model.startHint
-                          : model.library.single ? "Se connecter au serveur choisi" : "Démarrer la rotation")
-            } else {
-                wide("Arrêter", "stop.fill") { model.stop() }
-                    .disabled(model.busy)
-                    .help("Couper le VPN")
-            }
-        }
-        .controlSize(.large)
-        .padding(12)
-    }
-
-    private var detail: String? {
-        if let name = model.tunnelName { return name }
-        if model.state == .paused { return model.resumeText }
-        if model.singleRunning { return "Serveur unique" }
-        if model.installed { return "Rotation toutes les \(Int(model.interval / 60)) min" }
-        return nil
-    }
-
-    private func wide(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol).frame(maxWidth: .infinity) }
     }
 }
 
@@ -1855,11 +1728,14 @@ struct Banner<Trailing: View>: View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(color)
             Text(text).lineLimit(3).textSelection(.enabled)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
             trailing
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(color.opacity(0.14))
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(maxWidth: 560)
+        .glassPanel(RoundedRectangle(cornerRadius: 14, style: .continuous), shadow: 10)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(color.opacity(0.45)))
     }
 }
 
@@ -1867,7 +1743,7 @@ struct Banners: View {
     @EnvironmentObject var model: Model
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             if let message = model.message {
                 Banner(symbol: "exclamationmark.octagon.fill", color: .red, text: message) {
                     Button { model.message = nil } label: { Image(systemName: "xmark") }
@@ -1908,33 +1784,43 @@ struct RootView: View {
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @StateObject private var page = Box(Page.home)
     @StateObject private var importing = Box(false)
+    @StateObject private var preview = MapPreview()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var serversOpen: Bool { page.value == .servers }
+    /// Place prise à gauche par le panneau ouvert
+    private var leading: CGFloat { serversOpen ? PanelWidth.servers : PanelWidth.control }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding<Page?>(get: { page.value }, set: { if let new = $0 { page.value = new } })) {
-                ForEach(Page.allCases) { item in
-                    Label(item.rawValue, systemImage: item.symbol)
-                        .badge(item == .servers ? model.library.servers.count : 0)
-                        .tag(item)
-                }
+        ZStack(alignment: .topLeading) {
+            DashboardView(leading: leading, serversOpen: serversOpen, preview: preview)
+            panel
+                .padding(PanelWidth.margin)
+                // Le panneau monte sous les boutons de la fenêtre ; la carte, elle,
+                // garde les marges pour cadrer dans la zone libre
+                .ignoresSafeArea()
+                .zIndex(1)
+            Banners()
+                .padding(.top, 14)
+                .padding(.leading, leading + 14).padding(.trailing, 64)
+                .frame(maxWidth: .infinity, alignment: .top)
+                .zIndex(2)
+            if let sheet = sheetTitle {
+                FloatingSheet(title: sheet, close: { page.value = .home }) { content }
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    .zIndex(3)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { SidebarStatus() }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 260)
-        } detail: {
-            VStack(spacing: 0) {
-                Banners()
-                content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .navigationTitle(page.value.rawValue)
         }
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.3), value: page.value)
         .environmentObject(model)
-        .frame(minWidth: 860, minHeight: 640)
+        .frame(minWidth: 900, minHeight: 640)
         .background { shortcuts }
         .fileImporter(isPresented: $importing.value,
                       allowedContentTypes: [UTType(filenameExtension: "conf") ?? .data],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.add(urls) }
         }
+        .onChange(of: serversOpen) { if !serversOpen { preview.country = nil } }
         // Tâche à part : elle continue si la fenêtre se referme aussitôt (ouverture à la connexion au Mac)
         .onAppear { Task { await model.fetchIP() } }
         // Fenêtre ouverte : icône dans le Dock. Fermée : seulement la barre des menus
@@ -1942,13 +1828,36 @@ struct RootView: View {
         .onDisappear { if menuBar { NSApp.setActivationPolicy(.accessory) } }
     }
 
+    /// Panneau de contrôle, ou la liste des serveurs qui prend sa place
+    @ViewBuilder private var panel: some View {
+        if serversOpen {
+            ServersView(preview: preview, add: { importing.value = true }, close: { page.value = .home })
+                .frame(width: PanelWidth.servers - PanelWidth.margin)
+                .frame(maxHeight: .infinity)
+                .background(Color(nsColor: .windowBackgroundColor))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.1)))
+                .shadow(color: .black.opacity(0.3), radius: 18, y: 6)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+        } else {
+            ControlPanel(page: $page.value)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+        }
+    }
+
+    private var sheetTitle: String? {
+        switch page.value {
+        case .stats, .settings, .log: page.value.rawValue
+        case .home, .servers: nil
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch page.value {
-        case .home: DashboardView { page.value = .servers }
-        case .servers: ServersView { importing.value = true }
         case .stats: StatsPage()
         case .settings: SettingsPage()
         case .log: LogPage()
+        case .home, .servers: EmptyView()
         }
     }
 
@@ -1977,8 +1886,10 @@ struct RotationApp: App {
 
     var body: some Scene {
         Window("VPN Rotate", id: "main") { RootView(model: model).environmentObject(updater) }
+            // Pas de barre de titre : la carte occupe toute la fenêtre
+            .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
-            .defaultSize(width: 980, height: 720)
+            .defaultSize(width: 1080, height: 740)
         MenuBarExtra(isInserted: $menuBar) {
             MenuBarMenu(model: model, updater: updater)
         } label: {

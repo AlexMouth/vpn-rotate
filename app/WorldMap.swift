@@ -262,7 +262,23 @@ final class WorldMapController: ObservableObject {
                                  zoom: log2(scale / baseScale)))
     }
 
-    fileprivate func layout(size: CGSize, insets: EdgeInsets) {
+    private var fullFrame = CGRect.zero
+    private var safeFrame = CGRect.zero
+
+    /// La carte déborde sous les cartes posées dessus : on compare son cadre
+    /// complet à la zone qu'elles laissent pour en déduire les marges
+    fileprivate func measure(full: CGRect? = nil, safe: CGRect? = nil) {
+        if let full { fullFrame = full }
+        if let safe { safeFrame = safe }
+        guard fullFrame.width > 0 else { return }
+        let inner = safeFrame.width > 0 ? safeFrame : fullFrame
+        layout(size: fullFrame.size, insets: EdgeInsets(top: max(0, inner.minY - fullFrame.minY),
+                                                       leading: max(0, inner.minX - fullFrame.minX),
+                                                       bottom: max(0, fullFrame.maxY - inner.maxY),
+                                                       trailing: max(0, fullFrame.maxX - inner.maxX)))
+    }
+
+    private func layout(size: CGSize, insets: EdgeInsets) {
         guard size != self.size || insets != self.insets else { return }
         self.size = size
         self.insets = insets
@@ -325,14 +341,17 @@ struct WorldMap<Overlay: View>: View {
     let controller: WorldMapController
     @ObservedObject private var camera: Box<MapCamera>
     let highlight: String?
+    /// Pays survolé dans la liste des serveurs, surligné à part
+    let preview: String?
     let lines: [MapLine]
     let overlay: (MapProjection) -> Overlay
 
-    init(controller: WorldMapController, highlight: String?, lines: [MapLine],
+    init(controller: WorldMapController, highlight: String?, preview: String? = nil, lines: [MapLine],
          @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
         self.controller = controller
         camera = controller.camera
         self.highlight = highlight
+        self.preview = preview
         self.lines = lines
         self.overlay = overlay
     }
@@ -342,7 +361,7 @@ struct WorldMap<Overlay: View>: View {
             let free = controller.free
             ZStack(alignment: .topLeading) {
                 WorldCanvas(camera: camera.value, center: CGPoint(x: free.midX, y: free.midY),
-                            highlight: highlight, lines: lines, overlay: overlay)
+                            highlight: highlight, preview: preview, lines: lines, overlay: overlay)
                 zoomButtons.position(x: free.maxX - 26, y: free.minY + 48)
             }
             .contentShape(Rectangle())
@@ -354,10 +373,17 @@ struct WorldMap<Overlay: View>: View {
             .onContinuousHover { phase in
                 if case .active(let point) = phase { controller.hover = point } else { controller.hover = nil }
             }
-            .onChange(of: proxy.size, initial: true) { controller.layout(size: proxy.size, insets: proxy.safeAreaInsets) }
-            .onChange(of: proxy.safeAreaInsets) { controller.layout(size: proxy.size, insets: proxy.safeAreaInsets) }
+            .onChange(of: proxy.frame(in: .global), initial: true) { controller.measure(full: proxy.frame(in: .global)) }
         }
         .ignoresSafeArea()
+        // Zone libre, mesurée à part : la carte, elle, ignore les marges
+        .background {
+            GeometryReader { safe in
+                Color.clear.onChange(of: safe.frame(in: .global), initial: true) {
+                    controller.measure(safe: safe.frame(in: .global))
+                }
+            }
+        }
         .onAppear { controller.startScrolling() }
         .onDisappear { controller.stopScrolling() }
         .accessibilityElement(children: .contain)
@@ -413,6 +439,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     var camera: MapCamera
     let center: CGPoint
     let highlight: String?
+    let preview: String?
     let lines: [MapLine]
     let overlay: (MapProjection) -> Overlay
 
@@ -424,7 +451,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     var body: some View {
         ZStack {
             // Redessiné seulement quand la carte change, pas à chaque mise à jour de l'accueil
-            MapLayer(camera: camera, center: center, highlight: highlight, lines: lines).equatable()
+            MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lines: lines).equatable()
             overlay(MapProjection(camera: camera, center: center))
         }
     }
@@ -434,12 +461,14 @@ private struct MapLayer: View, Equatable {
     let camera: MapCamera
     let center: CGPoint
     let highlight: String?
+    let preview: String?
     let lines: [MapLine]
 
     var body: some View {
         let camera = camera, center = center
         let shapes = CountryShapes.shared
         let highlighted = highlight.flatMap(shapes.path)
+        let previewed = preview == highlight ? nil : preview.flatMap(shapes.path)
         let traced = lines.map { ($0, $0.path) }
         Canvas { context, size in
             context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(ocean))
@@ -464,6 +493,10 @@ private struct MapLayer: View, Equatable {
                 if let highlighted, highlighted.boundingRect.intersects(visible) {
                     c.fill(highlighted, with: .color(VPNState.connected.color.opacity(0.4)))
                     c.stroke(highlighted, with: .color(VPNState.connected.color.opacity(0.95)), lineWidth: 1.5 / s)
+                }
+                if let previewed, previewed.boundingRect.intersects(visible) {
+                    c.fill(previewed, with: .color(Color.accentColor.opacity(0.35)))
+                    c.stroke(previewed, with: .color(Color.accentColor), lineWidth: 1.5 / s)
                 }
             }
             // Un trajet peut déborder de sa copie du monde

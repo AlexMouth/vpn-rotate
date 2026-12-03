@@ -753,7 +753,9 @@ private struct Axes: ViewModifier {
             .chartXAxis {
                 AxisMarks(values: labelled) { value in
                     AxisValueLabel {
-                        if let id = value.as(String.self), let index = Int(id), report.buckets.indices.contains(index) {
+                        // Les axes par catégorie ignorent parfois la liste : on filtre aussi ici
+                        if let id = value.as(String.self), labelled.contains(id),
+                           let index = Int(id), report.buckets.indices.contains(index) {
                             Text(period.axisLabel(report.buckets[index].start))
                         }
                     }
