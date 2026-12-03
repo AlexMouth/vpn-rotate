@@ -27,6 +27,8 @@ final class Models: ObservableObject {
 
     init() {
         menuState = Box(model.state)
+        Hotkey.shared.action = { [weak model] in model?.hotkeyPressed() }
+        Hotkey.shared.update()
         watch = model.objectWillChange.sink { [weak self] _ in
             // Après coup : objectWillChange part avant la modification
             DispatchQueue.main.async {
@@ -56,7 +58,8 @@ struct MenuBarMenu: View {
         Text(headline)
         if let ip = model.ip {
             Text("IP \(ip.ip)" + ([ip.city, ip.country].compactMap { $0 }.isEmpty ? ""
-                : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", ")))
+                : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", "))
+                + (model.sameIP ? " · inchangée" : ""))
         }
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
         if model.state == .paused, let text = model.resumeText { Text(text) }

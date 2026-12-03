@@ -276,6 +276,10 @@ final class Model: ObservableObject {
     /// Session pendant laquelle l'adresse affichée a été relevée (nil : hors VPN).
     /// Pas l'identifiant du serveur : un serveur unique s'appelle toujours vpn01.
     @Published private(set) var ipChange: Date?
+    /// Vrai si le serveur actuel sort avec la même adresse IP que le serveur précédent
+    @Published private(set) var sameIP = false
+    /// Session, serveur et adresse de la dernière connexion VPN relevée
+    private var lastVPNAddress: (session: Date, server: String, ip: String)?
     /// Dernière position relevée VPN arrêté ("latitude,longitude"), pour la carte
     @Published private(set) var homeLocation = UserDefaults.standard.string(forKey: "homeLocation") {
         didSet { cachedCircuit = nil }
@@ -446,9 +450,7 @@ final class Model: ObservableObject {
             let name = url.deletingPathExtension().lastPathComponent
                 .replacingOccurrences(of: "\t", with: " ")
             guard url.pathExtension.lowercased() == "conf",
-                  let text = try? String(contentsOf: url, encoding: .utf8),
-                  text.contains("[Interface]"), text.contains("[Peer]"),
-                  text.range(of: "(?im)^\\s*(pre|post)(up|down)\\s*=", options: .regularExpression) == nil
+                  let text = try? String(contentsOf: url, encoding: .utf8), Self.validConfig(text)
             else {
                 rejected.append(url.lastPathComponent)
                 continue
@@ -463,6 +465,106 @@ final class Model: ObservableObject {
             }
         }
         message = rejected.isEmpty ? nil : "Fichiers refusés : \(rejected.joined(separator: ", "))"
+    }
+
+    /// Fichier WireGuard acceptable : sans commande à lancer, car le service tourne en administrateur
+    static func validConfig(_ text: String) -> Bool {
+        text.contains("[Interface]") && text.contains("[Peer]")
+            && text.range(of: "(?im)^\\s*(pre|post)(up|down)\\s*=", options: .regularExpression) == nil
+    }
+
+    // MARK: Sauvegarde
+
+    /// Réglages, liste des serveurs et leurs fichiers .conf (avec leurs clés)
+    private struct Backup: Codable {
+        var format = 1
+        var date = Date()
+        var library: Library
+        var configs: [String: String]
+        var preferences: [String: Bool]
+    }
+    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key,
+                                            Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry"]
+
+    /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
+    @discardableResult
+    func exportBackup(to url: URL) -> Bool {
+        var configs: [String: String] = [:]
+        for server in library.servers {
+            if let text = try? String(contentsOf: folder.appendingPathComponent(server.file), encoding: .utf8) {
+                configs[server.id.uuidString] = text
+            }
+        }
+        var preferences: [String: Bool] = [:]
+        for key in Self.backupPreferences {
+            if let value = UserDefaults.standard.object(forKey: key) as? Bool { preferences[key] = value }
+        }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences))
+            try data.write(to: url, options: .atomic)
+            // Contient les clés des serveurs : lisible seulement par vous
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            return true
+        } catch {
+            message = "Sauvegarde impossible : \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    /// Remplace la liste des serveurs et les réglages par ceux de la sauvegarde.
+    /// Rend un résumé, ou nil en cas d'échec (message affiché). Le service n'est pas touché : il faut appliquer.
+    func restoreBackup(from url: URL) -> String? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: url),
+              let backup = try? decoder.decode(Backup.self, from: data), backup.format == 1 else {
+            message = "Ce fichier n'est pas une sauvegarde de VPN Rotate."
+            return nil
+        }
+        var restored = backup.library
+        restored.minutes = min(1440, max(1, restored.minutes))
+        restored.servers = restored.servers.filter { backup.configs[$0.id.uuidString].map(Self.validConfig) ?? false }
+        for index in restored.servers.indices {
+            restored.servers[index].name = restored.servers[index].name
+                .replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ")
+        }
+        let skipped = backup.library.servers.count - restored.servers.count
+        if let single = restored.singleServer, !restored.servers.contains(where: { $0.id == single }) {
+            restored.singleServer = nil
+        }
+        if restored.single && restored.singleServer == nil { restored.single = false }
+
+        // Fichiers d'abord : en cas d'échec, rien n'est changé
+        for server in restored.servers {
+            let target = folder.appendingPathComponent(server.file)
+            try? FileManager.default.removeItem(at: target)
+            guard FileManager.default.createFile(atPath: target.path, contents: Data(backup.configs[server.id.uuidString]!.utf8),
+                                                 attributes: [.posixPermissions: 0o600]) else {
+                message = "Restauration impossible : le fichier de \(server.name) n'a pas pu être écrit."
+                return nil
+            }
+        }
+        let kept = Set(restored.servers.map(\.id))
+        for server in library.servers where !kept.contains(server.id) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(server.file))
+            latencies[server.id] = nil
+        }
+        if latencies.isEmpty { latencyDate = nil }
+        library = restored
+        for (key, value) in backup.preferences where Self.backupPreferences.contains(key) {
+            UserDefaults.standard.set(value, forKey: key)
+        }
+        Hotkey.shared.update()
+        message = nil
+
+        let count = restored.servers.count
+        var summary = "Sauvegarde du \(backup.date.formatted(date: .abbreviated, time: .shortened)) restaurée : "
+            + (count == 1 ? "1 serveur" : "\(count) serveurs") + "."
+        if skipped > 0 { summary += " \(skipped) ignoré\(skipped > 1 ? "s" : "") (fichier absent ou refusé)." }
+        return summary
     }
 
     func remove(_ server: Server) {
@@ -614,6 +716,15 @@ final class Model: ObservableObject {
     func changeNow(_ id: String? = nil) {
         // Après une mise à jour, les réglages doivent d'abord être réappliqués
         if scriptsOutdated { apply() } else { run(["now"] + (id.map { [$0] } ?? [])) }
+    }
+    /// Raccourci clavier global : comme « Changer de serveur maintenant », bip si impossible
+    func hotkeyPressed() {
+        let ok = installed && !busy
+        if env["VPNROTATE_TEST_ROOT"] != nil {
+            FileHandle.standardError.write(Data("HOTKEY \(ok ? "changement" : "refusé")\n".utf8))
+            return
+        }
+        if ok { changeNow() } else { NSSound.beep() }
     }
     /// Coupe le VPN et le blocage, puis le VPN reprend tout seul. Remplace une pause en cours.
     func pause(minutes: Int) { run(["pause", "\(minutes)"]) }
@@ -1166,6 +1277,24 @@ final class Model: ObservableObject {
         return (received, sent)
     }
 
+    /// Après un changement de serveur, prévient si l'adresse publique est restée la même :
+    /// certains serveurs partagent une adresse, et la rotation ne sert alors à rien
+    private func compareAddress(_ address: String, server: String?, session change: Date?) {
+        guard let server, let change else { assign(\.sameIP, false); return }
+        guard lastVPNAddress?.session != change else { return }
+        var same = false
+        if let last = lastVPNAddress, last.server != server, last.ip == address, interval > 0 {
+            same = true
+            if notifier.alerts {
+                let name = activeNames[server] ?? server, before = activeNames[last.server] ?? last.server
+                notifier.post("Adresse IP inchangée",
+                              "\(name) sort avec la même adresse que \(before) (\(address)).", id: "same-ip")
+            }
+        }
+        assign(\.sameIP, same)
+        lastVPNAddress = (change, server, address)
+    }
+
     func fetchIP() async {
         let server = currentID, change = session, wasInstalled = installed
         // Même serveur qu'une requête en cours : sa réponse suffira
@@ -1188,6 +1317,7 @@ final class Model: ObservableObject {
             assign(\.ip, info)
             assign(\.ipChange, change)
             assign(\.ipError, false)
+            compareAddress(info.ip, server: server, session: change)
             if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location {
                 serverLocations[name] = location
                 UserDefaults.standard.set(serverLocations, forKey: "serverLocations")

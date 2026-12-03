@@ -506,6 +506,11 @@ struct DashboardView: View {
                     .buttonStyle(.borderless).help("Copier l'adresse IP")
                     .accessibilityLabel("Copier l'adresse IP")
                 if !details.isEmpty { Text("·  " + details.joined(separator: "  ·  ")).lineLimit(1) }
+                if model.sameIP {
+                    Label("Inchangée", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .help("Ce serveur sort avec la même adresse IP que le précédent : le changement n'a pas changé l'adresse")
+                }
             }
             .font(.callout).foregroundStyle(.secondary)
         } else {
@@ -1214,9 +1219,13 @@ struct ChoiceTile<Content: View>: View {
 struct SettingsPage: View {
     @EnvironmentObject var model: Model
     @StateObject private var confirmUninstall = Box(false)
+    @StateObject private var restoreFile = Box<URL?>(nil)
+    @StateObject private var backupNote = Box<String?>(nil)
     @AppStorage(Notifier.alertsKey) private var notifyAlerts = true
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
     @AppStorage(MenuBarSetting.key) private var menuBar = true
+    @AppStorage(Hotkey.key) private var hotkeyOn = false
+    @ObservedObject private var hotkey = Hotkey.shared
     @StateObject private var loginItem = LoginItem()
     @EnvironmentObject var updater: Updater
     @AppStorage(Updater.autoKey) private var autoUpdate = true
@@ -1238,9 +1247,11 @@ struct SettingsPage: View {
                 killSwitch
                 notifications
                 menuBarCard
+                hotkeyCard
                 loginCard
                 updates
                 wireGuard
+                backupCard
                 uninstall
             }
             .frame(maxWidth: 680)
@@ -1251,6 +1262,15 @@ struct SettingsPage: View {
             Button("Désinstaller", role: .destructive) { model.uninstall() }
         } message: {
             Text("Le VPN sera coupé.")
+        }
+        .confirmationDialog("Remplacer la liste de serveurs et les réglages actuels ?",
+                            isPresented: Binding(get: { restoreFile.value != nil }, set: { if !$0 { restoreFile.value = nil } })) {
+            Button("Restaurer", role: .destructive) {
+                if let url = restoreFile.value { backupNote.value = model.restoreBackup(from: url) }
+                restoreFile.value = nil
+            }
+        } message: {
+            Text("Les serveurs absents de la sauvegarde seront retirés. Le VPN en cours n'est pas touché tant que vous n'appliquez pas.")
         }
         .onAppear { loginItem.refresh() }
         // Au retour des Réglages Système, où ce choix peut aussi être changé
@@ -1419,6 +1439,71 @@ struct SettingsPage: View {
                 }
             }
             .toggleStyle(.switch)
+        }
+    }
+
+    private var hotkeyCard: some View {
+        SettingsCard(symbol: "keyboard.fill", color: .gray, title: "Raccourci clavier",
+                     subtitle: "Depuis n'importe quelle app, tant que VPN Rotate est ouverte, même fenêtre fermée.") {
+            Toggle(isOn: $hotkeyOn) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Changer de serveur avec \(Hotkey.label)")
+                    Text(model.library.single ? "En mode serveur unique, reconnecte le même serveur. Un bip signale que ce n'est pas possible."
+                         : "Passe au serveur suivant, ou reprend après une pause. Un bip signale que ce n'est pas possible.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .onChange(of: hotkeyOn) { hotkey.update() }
+            if hotkey.failed {
+                Label("Ce raccourci est déjà utilisé par une autre app.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private var backupCard: some View {
+        SettingsCard(symbol: "externaldrive.fill", color: .brown, title: "Sauvegarde",
+                     subtitle: "Serveurs, favoris et réglages dans un seul fichier, pour un autre Mac ou après une réinstallation.") {
+            HStack(spacing: 10) {
+                Button("Sauvegarder…") { saveBackup() }
+                Button("Restaurer…") { chooseBackup() }
+                Spacer()
+            }
+            Label("Le fichier contient les clés de vos serveurs VPN : gardez-le en lieu sûr.", systemImage: "key.fill")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note = backupNote.value {
+                Label(note, systemImage: "checkmark.circle.fill")
+                    .font(.callout).foregroundStyle(.green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func saveBackup() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Sauvegarde VPN Rotate.json"
+        panel.begin { response in
+            MainActor.assumeIsolated {
+                guard response == .OK, let url = panel.url else { return }
+                if model.exportBackup(to: url) { backupNote.value = "Sauvegarde enregistrée : \(url.lastPathComponent)" }
+            }
+        }
+    }
+
+    private func chooseBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+            MainActor.assumeIsolated {
+                guard response == .OK, let url = panel.url else { return }
+                backupNote.value = nil
+                restoreFile.value = url
+            }
         }
     }
 
