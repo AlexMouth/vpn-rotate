@@ -4,15 +4,10 @@ private let env = ProcessInfo.processInfo.environment
 private let root = env["VPNROTATE_TEST_ROOT"] ?? ""
 /// Dossier réservé à l'administrateur, rempli par install.sh
 let helperPath = root + "/Library/PrivilegedHelperTools/local.vpnrotate"
-/// Nom de l'installation jusqu'à la version 2.4 : encore lue tant que install.sh ne l'a pas reprise
-private let legacyName = "local.protonvpn.rotation"
-private var migrated: Bool { FileManager.default.fileExists(atPath: helperPath) }
-var sharePath: String {
-    migrated ? helperPath + "/share" : root + "/Library/PrivilegedHelperTools/\(legacyName)/share"
-}
-var logPath: String { root + (migrated ? "/var/log/vpnrotate.log" : "/var/log/protonvpn-rotation.log") }
-var plistPath: String { root + "/Library/LaunchDaemons/\(migrated ? "local.vpnrotate" : legacyName).plist" }
-var statsPlistPath: String { root + "/Library/LaunchDaemons/\(migrated ? "local.vpnrotate" : legacyName).stats.plist" }
+let sharePath = helperPath + "/share"
+let logPath = root + "/var/log/vpnrotate.log"
+let plistPath = root + "/Library/LaunchDaemons/local.vpnrotate.plist"
+let statsPlistPath = root + "/Library/LaunchDaemons/local.vpnrotate.stats.plist"
 
 struct Server: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -309,6 +304,8 @@ final class Model: ObservableObject {
     private var unanswered = false
     private var downSince: Date?
     private var downNotified = false
+    /// Rétablissement déjà annoncé d'après le tunnel, avant que le journal ne note la connexion
+    private var recoveredAt: Date?
 
     private let folder: URL
     private var previous: (time: Date, interface: String?, bytes: [String: (UInt64, UInt64)])?
@@ -621,10 +618,10 @@ final class Model: ObservableObject {
     func stop() { run(["stop"]) }
 
     func uninstall() {
-        run(["uninstall"]) {
+        run(["uninstall"], always: {
             self.applied = nil
             try? FileManager.default.removeItem(at: self.folder.appendingPathComponent("applied.json"))
-        }
+        })
     }
 
     private static let scripts = ["control.sh", "rotate.sh", "net.sh", "stats.sh"]
@@ -838,8 +835,12 @@ final class Model: ObservableObject {
         let alerts = notifier.alerts
         if line.hasPrefix("connecté : ") {
             let name = String(line.dropFirst("connecté : ".count))
+            let announced = recoveredAt.map { Date().timeIntervalSince($0) < 120 } ?? false
+            recoveredAt = nil
             if failed || unanswered || downNotified {
                 if alerts { notifier.post("VPN rétabli", "Connecté à \(name).", id: "state") }
+            } else if announced {
+                // « VPN rétabli » vient de partir pour cette connexion : ne pas le remplacer
             } else if notifier.changes, !NSApp.isActive {
                 // Serveur unique : c'est souvent le même après une reconnexion
                 notifier.post(interval > 0 ? "Nouveau serveur" : "VPN connecté", name, id: "state")
@@ -896,6 +897,7 @@ final class Model: ObservableObject {
             unanswered = false
             downNotified = false
             downSince = nil
+            recoveredAt = nil
         } else if line == "fin de la pause, reprise du VPN" {
             // La connexion a droit au délai habituel
             downSince = nil
@@ -907,8 +909,11 @@ final class Model: ObservableObject {
     private func watchTunnel() {
         guard installed, !busy, !failed else { downSince = nil; return }
         if currentID != nil {
-            if downNotified, notifier.alerts {
-                notifier.post("VPN rétabli", "Connecté à \(currentName ?? "un serveur").", id: "state")
+            if downNotified {
+                recoveredAt = Date()
+                if notifier.alerts {
+                    notifier.post("VPN rétabli", "Connecté à \(currentName ?? "un serveur").", id: "state")
+                }
             }
             downSince = nil
             downNotified = false

@@ -33,6 +33,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Un même `id` remplace la notification précédente au lieu de s'empiler
     func post(_ title: String, _ body: String, id: String, sound: Bool = false) {
+        // Copie de test : écrit la notification au lieu de l'afficher
+        if ProcessInfo.processInfo.environment["VPNROTATE_TEST_ROOT"] != nil {
+            FileHandle.standardError.write(Data("NOTIF [\(id)] \(title) — \(body)\n".utf8))
+            return
+        }
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = title

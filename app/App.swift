@@ -1879,18 +1879,6 @@ struct RotationApp: App {
     @StateObject private var updater = Updater()
     @AppStorage(MenuBarSetting.key) private var menuBar = true
 
-    init() { Self.migrateDefaults() }
-
-    /// Reprend une seule fois les réglages enregistrés sous l'identifiant utilisé jusqu'à la version 2.4
-    private static func migrateDefaults() {
-        let legacy = "local.protonvpn.rotation.app", defaults = UserDefaults.standard
-        guard let old = defaults.persistentDomain(forName: legacy) else { return }
-        for (key, value) in old where defaults.object(forKey: key) == nil {
-            defaults.set(value, forKey: key)
-        }
-        defaults.removePersistentDomain(forName: legacy)
-    }
-
     var body: some Scene {
         Window("VPN Rotate", id: "main") { RootView(model: model).environmentObject(updater) }
             .windowResizability(.contentMinSize)

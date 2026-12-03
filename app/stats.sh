@@ -212,10 +212,26 @@ watch_tunnel() {
     block_ipv6
     follow_network "$tun_iface" "$tun_id"
     has_network || return 0
-    if server_alive "$tun_iface"; then return 0; fi
-    # Réseau coupé ou serveur changé pendant la vérification : rien à faire
+    if ! server_alive "$tun_iface"; then
+      # Réseau coupé ou serveur changé pendant la vérification : rien à faire
+      has_network && same_session "$SHARE/status" || return 0
+      request_change "sans réponse : $(server_label "$tun_id"), reconnexion demandée"
+      return 0
+    fi
+    # Le serveur répond au VPN mais peut ne plus rien laisser passer vers Internet.
+    # Deux minutes de suite, pour ne pas réagir à un simple raté (réveil, changement de réseau).
+    if passes_traffic "$tun_iface"; then rm -f "$DIR/no-traffic"; return 0; fi
+    local key="$tun_id-$tun_since" seen="" count=0
+    { read -r seen count < "$DIR/no-traffic"; } 2>/dev/null || true
+    [ "$seen" = "$key" ] && [[ "$count" =~ ^[0-9]+$ ]] || count=0
+    count=$((count + 1))
+    if [ "$count" -lt 2 ]; then
+      echo "$key $count" > "$DIR/no-traffic"
+      return 0
+    fi
+    rm -f "$DIR/no-traffic"
     has_network && same_session "$SHARE/status" || return 0
-    request_change "sans réponse : $(server_label "$tun_id"), reconnexion demandée"
+    request_change "sans réponse : $(server_label "$tun_id"), Internet ne passe plus, reconnexion demandée"
   elif [ ! -f "$SHARE/status" ] && read_tunnel "$SHARE/waiting"; then
     block_ipv6
     follow_network "$tun_iface" "$tun_id"

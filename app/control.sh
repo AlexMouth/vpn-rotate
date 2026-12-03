@@ -74,7 +74,7 @@ down_all() {
     fi
   done
   # Tout sauf le fichier hosts : les adresses des serveurs resteront utiles
-  rm -f "$SHARE/status" "$SHARE/waiting" "$DIR/request" "$DIR/alerted" \
+  rm -f "$SHARE/status" "$SHARE/waiting" "$DIR/request" "$DIR/alerted" "$DIR/no-traffic" \
     "$DIR/route-tried" "$DIR/hosts.new" "$DIR"/run/*.conf
   unblock_ipv6 >> "$LOG"
   # Même sans tunnel actif : répare des DNS restés sur ceux du VPN

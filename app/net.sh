@@ -362,6 +362,26 @@ server_alive() {
   probe "$1"
 }
 
+# Vrai si tout le trafic IPv4 passe par ce tunnel (sinon le test d'Internet n'a pas de sens)
+full_tunnel() {
+  netstat -rn -f inet 2>/dev/null |
+    awk -v i="$1" '$1 == "0/1" && $4 == i { found = 1 } END { exit !found }'
+}
+
+# Vrai si Internet répond à travers le tunnel : un ping, ou une connexion web si
+# le ping est filtré. Faux seulement si tout échoue.
+passes_traffic() {
+  local iface="$1" host
+  full_tunnel "$iface" || return 0
+  for host in 1.1.1.1 9.9.9.9; do
+    ping -b "$iface" -c 1 -t 3 "$host" >/dev/null 2>&1 && return 0
+  done
+  for host in 1.1.1.1 9.9.9.9; do
+    nc -z -G 3 -w 3 -b "$iface" "$host" 443 >/dev/null 2>&1 </dev/null && return 0
+  done
+  return 1
+}
+
 # La route vers le serveur est fixée au moment de la connexion et peut rester
 # sur le Wi-Fi alors que le câble est devenu la connexion principale (wg-quick
 # ne la change que si l'adresse de la passerelle change). On la déplace.

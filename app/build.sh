@@ -13,7 +13,13 @@ cp app/AppIcon.icns app/countries.bin "$APP/Contents/Resources/"
 cp app/install.sh app/control.sh app/rotate.sh app/net.sh app/stats.sh "$APP/Contents/Resources/"
 
 # WireGuard est embarqué : rien à installer sur le Mac qui reçoit l'application
-BREW="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
+# Le Homebrew de l'architecture du Mac d'abord : l'ancien (/usr/local) peut passer en premier dans le PATH
+case "$(uname -m)" in arm64) CANDIDATES="/opt/homebrew /usr/local" ;; *) CANDIDATES="/usr/local /opt/homebrew" ;; esac
+BREW=""
+for prefix in $CANDIDATES "$(brew --prefix 2>/dev/null)"; do
+  [ -n "$prefix" ] && [ -x "$prefix/bin/wg" ] && [ -x "$prefix/bin/bash" ] && [ -x "$prefix/bin/wireguard-go" ] && { BREW="$prefix"; break; }
+done
+[ -n "$BREW" ] || BREW=/opt/homebrew
 WG="$APP/Contents/Resources/wireguard"
 mkdir -p "$WG/bin" "$WG/lib"
 for tool in bash wg wg-quick wireguard-go; do
@@ -47,7 +53,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleIdentifier</key><string>local.vpnrotate.app</string>
   <key>CFBundleExecutable</key><string>VPNRotation</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.10</string>
+  <key>CFBundleShortVersionString</key><string>2.11</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict>
 </plist>
