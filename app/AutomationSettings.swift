@@ -1,0 +1,265 @@
+import SwiftUI
+
+// Cartes des Réglages pour les automatisations (voir Automation.swift)
+
+/// Rotation selon l'heure
+struct ScheduleCard: View {
+    @EnvironmentObject var model: Model
+    @AppStorage(NightSchedule.onKey) private var on = false
+    @AppStorage(NightSchedule.startKey) private var start = 23
+    @AppStorage(NightSchedule.endKey) private var end = 7
+    @AppStorage(NightSchedule.minutesKey) private var minutes = 0
+
+    var body: some View {
+        SettingsCard(symbol: "moon.stars.fill", color: .indigo, title: "Horaires",
+                     subtitle: "Un autre rythme sur une plage horaire, par exemple la nuit.") {
+            Toggle(isOn: $on) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Rythme différent sur une plage horaire")
+                    Text(on ? summary : "Désactivé : la même fréquence toute la journée.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            if on {
+                Divider()
+                HStack(spacing: 8) {
+                    Text("De")
+                    hourPicker($start)
+                    Text("à")
+                    hourPicker($end)
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    ForEach(NightSchedule.choices, id: \.self) { value in
+                        ChoiceTile(selected: minutes == value) { minutes = value } content: {
+                            VStack(spacing: 0) {
+                                if value == 0 {
+                                    Image(systemName: "pause.fill").font(.system(size: 18, weight: .semibold))
+                                        .frame(height: 26)
+                                    Text("aucun changement").font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Text("\(value / 60)").font(.system(size: 22, weight: .semibold, design: .rounded))
+                                    Text(value == 60 ? "heure" : "heures").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 10)
+                        }
+                        .accessibilityLabel(value == 0 ? "Aucun changement" : "Toutes les \(value / 60) heures")
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if start == end {
+                    Label("Choisissez deux heures différentes.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout).foregroundStyle(.orange)
+                }
+            }
+        }
+        // Le nouveau rythme est appliqué tout de suite, sans attendre
+        .onChange(of: [on ? 1 : 0, start, end, minutes]) { model.scheduleRetry = .distantPast }
+    }
+
+    private var summary: String {
+        let rhythm = minutes == 0 ? "aucun changement de serveur" : "un changement toutes les \(minutes / 60) h"
+        return "De \(start) h à \(end) h : \(rhythm). Le reste du temps : toutes les \(model.library.minutes) min."
+    }
+
+    private func hourPicker(_ value: Binding<Int>) -> some View {
+        Picker("Heure", selection: value) {
+            ForEach(0..<24, id: \.self) { Text("\($0) h").tag($0) }
+        }
+        .labelsHidden().fixedSize()
+    }
+}
+
+/// Règles par réseau Wi-Fi
+struct WiFiCard: View {
+    @EnvironmentObject var model: Model
+    @StateObject private var location = LocationAccess()
+    @AppStorage(WiFiRules.onKey) private var on = false
+    @AppStorage(WiFiRules.startKey) private var startElsewhere = true
+    @StateObject private var trusted = Box(WiFiRules.trusted)
+    @StateObject private var current = Box<String?>(nil)
+    @StateObject private var typed = Box("")
+
+    var body: some View {
+        SettingsCard(symbol: "wifi", color: .cyan, title: "Réseaux Wi-Fi",
+                     subtitle: "Arrêter le VPN chez vous, le démarrer ailleurs. Un réseau par câble ne change rien.") {
+            Toggle(isOn: $on) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Suivre le réseau Wi-Fi")
+                    Text("Agit quand vous changez de Wi-Fi, tant que VPN Rotate est ouverte.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .onChange(of: on) { model.lastSSID = nil }
+            if on {
+                if !location.allowed && WiFi.currentName() == nil {
+                    Divider()
+                    HStack(spacing: 8) {
+                        Image(systemName: "location.fill").foregroundStyle(.orange)
+                        Text(location.denied
+                             ? "macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation. Autorisez VPN Rotate dans Confidentialité › Service de localisation."
+                             : "macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation. VPN Rotate ne lit jamais votre position.")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(location.denied ? "Ouvrir les réglages" : "Autoriser") {
+                            if location.denied {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            } else {
+                                location.request()
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Toggle(isOn: $startElsewhere) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Démarrer le VPN sur les autres réseaux")
+                        Text("Sur un Wi-Fi qui n'est pas dans la liste, avec les serveurs choisis.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+                .onChange(of: startElsewhere) { model.lastSSID = nil }
+                Divider()
+                Text("Réseaux de confiance (VPN arrêté)").font(.subheadline.weight(.semibold))
+                if trusted.value.isEmpty {
+                    Text("Aucun pour l'instant.").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(trusted.value, id: \.self) { name in
+                    HStack {
+                        Image(systemName: name == current.value ? "wifi" : "house.fill").foregroundStyle(.secondary)
+                        Text(name)
+                        if name == current.value { Text("actuel").font(.caption).foregroundStyle(.secondary) }
+                        Spacer()
+                        Button { save(trusted.value.filter { $0 != name }) } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain).help("Retirer ce réseau")
+                    }
+                }
+                HStack(spacing: 8) {
+                    if let now = current.value, !trusted.value.contains(now) {
+                        Button("Ajouter « \(now) »") { save(trusted.value + [now]) }
+                    }
+                    TextField("Nom d'un réseau", text: $typed.value)
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 200)
+                        .onSubmit(addTyped)
+                    Button("Ajouter", action: addTyped)
+                        .disabled(typed.value.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .onAppear { current.value = WiFi.currentName() }
+        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+            if on { current.value = WiFi.currentName() }
+        }
+        .onChange(of: location.status) { current.value = WiFi.currentName() }
+    }
+
+    private func addTyped() {
+        let name = typed.value.trimmingCharacters(in: .whitespaces)
+        typed.value = ""
+        guard !name.isEmpty, !trusted.value.contains(name) else { return }
+        save(trusted.value + [name])
+    }
+
+    private func save(_ names: [String]) {
+        trusted.value = names
+        WiFiRules.setTrusted(names)
+        // Règles réévaluées pour le réseau actuel
+        model.lastSSID = nil
+    }
+}
+
+/// Vérification des fuites
+struct LeakCard: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        SettingsCard(symbol: "checkmark.shield.fill", color: .green, title: "Vérifier les fuites",
+                     subtitle: "Adresse visible, serveurs DNS, IPv6 et blocage. Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service.") {
+            HStack {
+                Button {
+                    Task { await model.checkLeaks() }
+                } label: {
+                    Label(model.checkingLeaks ? "Vérification…" : "Lancer la vérification",
+                          systemImage: "magnifyingglass")
+                }
+                .disabled(model.checkingLeaks)
+                if model.checkingLeaks { ProgressView().controlSize(.small) }
+                Spacer()
+                if let report = model.leakReport {
+                    Text(report.date.formatted(date: .omitted, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let report = model.leakReport {
+                Divider()
+                Label(report.problems == 0 ? "Aucune fuite détectée."
+                      : "\(report.problems) problème\(report.problems > 1 ? "s" : "") détecté\(report.problems > 1 ? "s" : "").",
+                      systemImage: report.problems == 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(report.problems == 0 ? .green : .orange)
+                ForEach(report.items) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: item.ok == true ? "checkmark.circle.fill"
+                              : item.ok == false ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                            .foregroundStyle(item.ok == true ? .green : item.ok == false ? .orange : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(.callout.weight(.medium))
+                            Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Commandes pour l'app Raccourcis
+struct ShortcutsCard: View {
+    @StateObject private var copied = Box<String?>(nil)
+    private let examples: [(String, String)] = [
+        ("Changer de serveur", "change server"),
+        ("Démarrer le VPN", "start vpn"),
+        ("Arrêter le VPN", "stop vpn"),
+        ("Pause de 15 minutes", "pause vpn for 15"),
+        ("État du VPN", "vpn status"),
+        ("Vérifier les fuites", "check leaks"),
+    ]
+
+    var body: some View {
+        SettingsCard(symbol: "square.stack.3d.up.fill", color: .pink, title: "Raccourcis",
+                     subtitle: "Dans l'app Raccourcis, ajoutez l'action « Exécuter un script AppleScript » et collez une de ces lignes. VPN Rotate doit être ouverte.") {
+            ForEach(examples, id: \.1) { title, command in
+                let script = "tell application \"VPN Rotate\" to \(command)"
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.callout.weight(.medium))
+                        Text(script).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    Spacer()
+                    Button(copied.value == command ? "Copié" : "Copier") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(script, forType: .string)
+                        copied.value = command
+                    }
+                }
+                if command != examples.last?.1 { Divider() }
+            }
+            Text("« État du VPN » et « Vérifier les fuites » renvoient un texte, à afficher ou à envoyer avec l'action suivante.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

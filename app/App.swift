@@ -1154,11 +1154,15 @@ struct SettingsPage: View {
                 if !model.library.single {
                     frequency
                     order
+                    ScheduleCard()
                 }
                 killSwitch
+                LeakCard()
+                WiFiCard()
                 notifications
                 menuBarCard
                 hotkeyCard
+                ShortcutsCard()
                 loginCard
                 updates
                 wireGuard

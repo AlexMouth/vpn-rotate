@@ -302,6 +302,14 @@ final class Model: ObservableObject {
     @Published var notificationsDenied = false
 
     let notifier = Notifier()
+    /// Instance utilisée par les commandes AppleScript
+    static weak var shared: Model?
+    // Automatisations (Automation.swift)
+    var automationCheck = Date.distantPast
+    var scheduleRetry = Date.distantPast
+    var lastSSID: String?
+    @Published var checkingLeaks = false
+    @Published var leakReport: LeakReport?
     /// Taille du journal déjà lue : seules les lignes suivantes déclenchent une notification
     private var logOffset: Int?
     /// Plus aucun serveur joignable, jusqu'à la prochaine connexion
@@ -340,6 +348,7 @@ final class Model: ObservableObject {
     private var offlineChanged = false
 
     init() {
+        defer { Model.shared = self }
         if let custom = env["VPNROTATE_LIBRARY"] {
             folder = URL(fileURLWithPath: custom)
         } else {
@@ -681,7 +690,7 @@ final class Model: ObservableObject {
         }
         let snapshot = library
         let order = snapshot.single ? "fixed" : snapshot.random ? "random" : "sequential"
-        run(["apply", stage.path, String(snapshot.minutes * 60), order,
+        run(["apply", stage.path, String(NightSchedule.seconds(dayMinutes: snapshot.minutes)), order,
              snapshot.killSwitch ? "on" : "off"]) {
             self.applied = snapshot
             self.write(snapshot, to: "applied.json")
@@ -1118,6 +1127,7 @@ final class Model: ObservableObject {
         }
         // Après un échec (réseau pas encore prêt par exemple), nouvel essai sans attendre 15 minutes
         if now.timeIntervalSince(lastIPFetch) >= (ipError ? 60 : 900) { Task { await fetchIP() } }
+        automate(now: now)
 
         // Toujours les cartes réseau : macOS compte presque en double ce qui est reçu sur utun
         let bytes = byteCounters()
@@ -1325,6 +1335,10 @@ final class Model: ObservableObject {
             if !wasInstalled, !installed, !busy, server == nil, let location = info.loc {
                 homeLocation = location
                 UserDefaults.standard.set(location, forKey: "homeLocation")
+            }
+            // Adresse sans VPN, pour la vérification des fuites
+            if !wasInstalled, !installed, !busy, server == nil, tunnelInterface == nil {
+                UserDefaults.standard.set(info.ip, forKey: "homeIP")
             }
         } catch {
             guard server == currentID, change == self.session else { return }

@@ -17,6 +17,10 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, et en option chaque changement de serveur (tant que l'application est ouverte)
 - Icône dans la barre des menus : état du VPN, IP, changement de serveur, pause et arrêt ; l'application y reste quand sa fenêtre est fermée
 - Raccourci clavier ⌃⌥⌘N (en option, dans les réglages) : change de serveur depuis n'importe quelle app, tant que l'application est ouverte, sans autorisation d'accessibilité
+- Horaires (en option, dans les réglages) : un autre rythme de rotation sur une plage horaire, par exemple aucun changement de serveur la nuit
+- Réseaux Wi-Fi (en option) : le VPN s'arrête sur vos réseaux de confiance et, si vous le voulez, démarre sur les autres. macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation ; l'application ne lit jamais votre position. Un réseau par câble ne change rien
+- Raccourcis et AppleScript : changer de serveur, démarrer, arrêter, mettre en pause, lire l'état ou vérifier les fuites depuis l'app Raccourcis (action « Exécuter un script AppleScript »), par exemple `tell application "VPN Rotate" to change server`. Les lignes à copier sont dans les réglages
+- Vérification des fuites (dans les réglages) : tunnel actif, adresse visible comparée à votre adresse sans VPN, serveurs DNS et IPv6 qui passent par le tunnel, blocage hors VPN. Tout est vérifié sur le Mac, sans nouveau service extérieur
 - Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr
 - Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
 - Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic

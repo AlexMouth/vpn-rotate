@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="VPN Rotate">
+  <suite name="VPN Rotate" code="VPNr" description="Piloter VPN Rotate depuis AppleScript ou l'app Raccourcis.">
+    <command name="change server" code="VPNrNext" description="Passe au serveur suivant (démarre le VPN s'il est arrêté).">
+      <cocoa class="VRNextCommand"/>
+    </command>
+    <command name="start vpn" code="VPNrStrt" description="Démarre le VPN avec les serveurs choisis, ou reprend après une pause.">
+      <cocoa class="VRStartCommand"/>
+    </command>
+    <command name="stop vpn" code="VPNrStop" description="Arrête le VPN.">
+      <cocoa class="VRStopCommand"/>
+    </command>
+    <command name="pause vpn" code="VPNrPaus" description="Met le VPN en pause : 5, 15 ou 60 minutes.">
+      <cocoa class="VRPauseCommand"/>
+      <parameter name="for" code="VRmn" type="integer" optional="yes" description="Durée en minutes (15 par défaut).">
+        <cocoa key="minutes"/>
+      </parameter>
+    </command>
+    <command name="vpn status" code="VPNrStat" description="Renvoie l'état du VPN en une phrase.">
+      <cocoa class="VRStatusCommand"/>
+      <result type="text"/>
+    </command>
+    <command name="check leaks" code="VPNrLeak" description="Vérifie l'adresse visible, les DNS, l'IPv6 et le blocage, puis renvoie le résultat.">
+      <cocoa class="VRLeaksCommand"/>
+      <result type="text"/>
+    </command>
+  </suite>
+</dictionary>
