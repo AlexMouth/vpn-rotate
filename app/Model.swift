@@ -314,6 +314,10 @@ final class Model: ObservableObject {
     var slowSwitches: [Date] = []
     var fastSession: Date?
     var checkingSlow = false
+    /// Historique des actions automatiques (changements pour lenteur, mesures de la semaine)
+    @Published var smartLog: [SmartEvent] = SmartEvent.load()
+    var autoSpeedAttempt = Date.distantPast
+    var autoSpeedRunning = false
     @Published var checkingLeaks = false
     @Published var leakReport: LeakReport?
     /// Session déjà vérifiée automatiquement (une seule vérification par changement de serveur)

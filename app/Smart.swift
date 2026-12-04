@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Rotation intelligente : quitter un serveur qui rame, revenir plus souvent sur les rapides
@@ -16,6 +17,46 @@ enum SmartRotation {
     static let checkEvery: TimeInterval = 300
     /// Au-delà de 3 changements par heure, c'est plutôt la connexion Internet qui rame
     static let maxSwitchesPerHour = 3
+
+    /// Nouvelle mesure de toute la rotation une fois par semaine, quand personne n'utilise le Mac
+    static let weeklyKey = "weeklySpeedTest"
+    static var weekly: Bool { UserDefaults.standard.object(forKey: weeklyKey) as? Bool ?? true }
+    /// Mesures plus vieilles qu'une semaine : on remesure
+    static let weeklyAge: TimeInterval = 7 * 86400
+    /// Sans nuit disponible pendant 10 jours (Mac éteint la nuit), une absence de 30 min suffit
+    static let overdueAge: TimeInterval = 10 * 86400
+    static let nightHours = 1..<6
+    static let awayAtNight: TimeInterval = 15 * 60
+    static let awayOverdue: TimeInterval = 30 * 60
+
+    /// Secondes depuis le dernier clic, mouvement de souris ou appui sur une touche
+    static var idleSeconds: TimeInterval {
+        guard let any = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+    }
+}
+
+/// Une action faite toute seule par l'app, gardée dans l'historique de la carte Débit
+struct SmartEvent: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable { case slow, pause, remeasure }
+    var id = UUID()
+    var date: Date
+    var kind: Kind
+    var text: String
+
+    private static let key = "smartLog"
+    /// Les 30 dernières actions suffisent
+    static let limit = 30
+
+    static func load() -> [SmartEvent] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode([SmartEvent].self, from: data) else { return [] }
+        return saved
+    }
+
+    static func save(_ events: [SmartEvent]) {
+        if let data = try? JSONEncoder().encode(events) { UserDefaults.standard.set(data, forKey: key) }
+    }
 }
 
 extension Model {
@@ -28,8 +69,53 @@ extension Model {
 
     /// Appelé régulièrement (voir automate)
     func smartRotation(_ now: Date) {
+        weeklySpeedTest(now)
         preferFastServers(now)
         watchSlowness(now)
+    }
+
+    /// Ajoute une ligne à l'historique (la plus récente en premier)
+    func log(_ kind: SmartEvent.Kind, _ text: String) {
+        smartLog = Array(([SmartEvent(date: Date(), kind: kind, text: text)] + smartLog).prefix(SmartEvent.limit))
+        SmartEvent.save(smartLog)
+    }
+
+    func clearSmartLog() {
+        smartLog = []
+        SmartEvent.save([])
+    }
+
+    /// Nom du serveur installé sous cet identifiant (vpn01, vpn02…)
+    func serverName(_ id: String) -> String? {
+        guard let rank = Int(id.dropFirst(3)), let servers = applied?.selected,
+              servers.indices.contains(rank - 1) else { return nil }
+        return servers[rank - 1].name
+    }
+
+    // MARK: Nouvelle mesure chaque semaine
+
+    /// Date de la plus vieille mesure parmi les serveurs de la rotation (distantPast si l'un n'est pas mesuré)
+    var oldestSpeed: Date {
+        applied?.selected.map { speeds[$0.id]?.date ?? .distantPast }.min() ?? .distantPast
+    }
+
+    private func weeklySpeedTest(_ now: Date) {
+        if autoSpeedRunning {
+            // Vous êtes revenu devant le Mac : la mesure s'arrête pour ne pas vous gêner
+            if SmartRotation.idleSeconds < 30 { cancelSpeedTest() }
+            return
+        }
+        guard SmartRotation.weekly, canTestAllSpeeds, speedStatus == nil, speedTask == nil, interface != nil,
+              // Une tentative au plus toutes les 6 heures (serveur injoignable, retour devant le Mac…)
+              now.timeIntervalSince(autoSpeedAttempt) >= 6 * 3600 else { return }
+        let age = now.timeIntervalSince(oldestSpeed)
+        guard age >= SmartRotation.weeklyAge else { return }
+        let away = SmartRotation.idleSeconds
+        let night = SmartRotation.nightHours.contains(Calendar.current.component(.hour, from: now))
+        guard (night && away >= SmartRotation.awayAtNight)
+              || (age >= SmartRotation.overdueAge && away >= SmartRotation.awayOverdue) else { return }
+        autoSpeedAttempt = now
+        testAllSpeeds(auto: true)
     }
 
     // MARK: Serveurs rapides plus souvent
@@ -101,6 +187,9 @@ extension Model {
             self.slowSwitches = self.slowSwitches.filter { $0 > hourAgo }
             let speed = mbps.map { SpeedResult.text($0) } ?? "aucune réponse"
             guard self.slowSwitches.count < SmartRotation.maxSwitchesPerHour else {
+                if self.slowSwitches.count == SmartRotation.maxSwitchesPerHour {
+                    self.log(.pause, "Plusieurs serveurs lents en une heure : sans doute la connexion Internet. Changements automatiques en pause pendant une heure.")
+                }
                 if self.slowSwitches.count == SmartRotation.maxSwitchesPerHour, self.notifier.alerts {
                     self.notifier.post("Connexion lente",
                                        "Plusieurs serveurs ont été lents en une heure : c'est sans doute la connexion Internet. Plus de changement automatique pendant une heure.",
@@ -111,7 +200,9 @@ extension Model {
                 return
             }
             self.slowSwitches.append(Date())
-            self.changeNow(SmartRotation.preferFast ? self.weightedNext() : nil)
+            let next = SmartRotation.preferFast ? self.weightedNext() : nil
+            self.changeNow(next)
+            self.log(.slow, "\(name) à \(speed) → \(next.flatMap(self.serverName) ?? "serveur suivant")")
             if self.notifier.alerts {
                 self.notifier.post("Serveur trop lent", "\(name) : \(speed). Passage au serveur suivant.", id: "slow")
             }

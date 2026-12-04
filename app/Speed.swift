@@ -104,18 +104,20 @@ extension Model {
     }
 
     /// Passe sur chaque serveur de la rotation, mesure son débit, puis revient au serveur de départ
-    func testAllSpeeds() {
+    /// auto : mesure de la semaine, lancée toute seule (résultat dans l'historique, pas de message)
+    func testAllSpeeds(auto: Bool = false) {
         guard speedStatus == nil, canTestAllSpeeds, let applied else { return }
         let entries = applied.selected.enumerated().map {
             (id: String(format: "vpn%02d", $0.offset + 1), server: $0.element.id, name: $0.element.name)
         }
         let start = currentID
         speedStatus = "Préparation…"
+        autoSpeedRunning = auto
         speedTask = Task { @MainActor in
             var measured = 0
             for (index, entry) in entries.enumerated() {
                 guard !Task.isCancelled, installed, paused == nil else { break }
-                speedStatus = "Serveur \(index + 1) sur \(entries.count) : \(entry.name)"
+                speedStatus = (auto ? "Mesure de la semaine, serveur " : "Serveur ") + "\(index + 1) sur \(entries.count) : \(entry.name)"
                 if currentID != entry.id {
                     guard await waitIdle() else { break }
                     changeNow(entry.id)
@@ -133,9 +135,19 @@ extension Model {
                 speedStatus = "Retour au serveur de départ…"
                 changeNow(start)
             }
-            message = Task.isCancelled ? "Test de débit arrêté (\(measured) serveur\(measured > 1 ? "s" : "") mesuré\(measured > 1 ? "s" : ""))."
-                : measured == entries.count ? nil
-                : "\(entries.count - measured) serveur\(entries.count - measured > 1 ? "s" : "") n'\(entries.count - measured > 1 ? "ont" : "a") pas pu être mesuré\(entries.count - measured > 1 ? "s" : "")."
+            let plural = measured > 1 ? "s" : ""
+            if auto {
+                autoSpeedRunning = false
+                if Task.isCancelled {
+                    log(.remeasure, "Mesure de la semaine interrompue : \(measured) serveur\(plural) mesuré\(plural).")
+                } else {
+                    log(.remeasure, "Mesure de la semaine : \(measured) serveur\(plural) sur \(entries.count) mesuré\(plural).")
+                }
+            } else {
+                message = Task.isCancelled ? "Test de débit arrêté (\(measured) serveur\(measured > 1 ? "s" : "") mesuré\(measured > 1 ? "s" : ""))."
+                    : measured == entries.count ? nil
+                    : "\(entries.count - measured) serveur\(entries.count - measured > 1 ? "s" : "") n'\(entries.count - measured > 1 ? "ont" : "a") pas pu être mesuré\(entries.count - measured > 1 ? "s" : "")."
+            }
             speedStatus = nil
             speedTask = nil
         }
@@ -191,6 +203,8 @@ struct SpeedCard: View {
     @StateObject private var lastText = Box<String?>(nil)
     @AppStorage(SmartRotation.slowKey) private var switchWhenSlow = true
     @AppStorage(SmartRotation.fastKey) private var preferFast = true
+    @AppStorage(SmartRotation.weeklyKey) private var weekly = true
+    @StateObject private var showAllLog = Box(false)
 
     var body: some View {
         SettingsCard(symbol: "speedometer", color: .orange, title: "Débit des serveurs",
@@ -215,6 +229,45 @@ struct SpeedCard: View {
                 }
             }
             .toggleStyle(.switch)
+            Toggle(isOn: $weekly) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Remesurer les serveurs chaque semaine")
+                    Text("La nuit, entre 1 h et 6 h, quand le Mac n'est pas utilisé depuis 15 minutes. Environ 40 Mo par serveur. S'arrête dès que vous revenez.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            if !model.smartLog.isEmpty {
+                Divider()
+                HStack {
+                    Text("Ce que l'app a fait toute seule").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Effacer") { model.clearSmartLog() }
+                        .buttonStyle(.borderless).controlSize(.small)
+                }
+                let events = showAllLog.value ? model.smartLog : Array(model.smartLog.prefix(5))
+                ForEach(events) { event in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: icon(event.kind))
+                            .foregroundStyle(event.kind == .remeasure ? Color.accentColor : .orange)
+                            .frame(width: 16)
+                        Text(event.text).font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Text(event.date.formatted(.relative(presentation: .named)))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .help(event.date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if model.smartLog.count > 5 {
+                    Button(showAllLog.value ? "Afficher moins" : "Tout afficher (\(model.smartLog.count))") {
+                        showAllLog.value.toggle()
+                    }
+                    .buttonStyle(.borderless).controlSize(.small)
+                }
+            }
             Divider()
             HStack(spacing: 8) {
                 Button {
@@ -292,6 +345,14 @@ struct SpeedCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    private func icon(_ kind: SmartEvent.Kind) -> String {
+        switch kind {
+        case .slow: "tortoise.fill"
+        case .pause: "pause.circle.fill"
+        case .remeasure: "arrow.clockwise.circle.fill"
         }
     }
 
