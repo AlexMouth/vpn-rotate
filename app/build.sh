@@ -10,6 +10,8 @@ xcrun swiftc -parse-as-library -Osize -wmo -Xlinker -dead_strip -swift-version 5
   app/App.swift app/Model.swift app/History.swift app/Stats.swift app/Circuit.swift app/WorldMap.swift app/Notifier.swift app/MenuBar.swift app/Glass.swift app/Updater.swift app/Uplink.swift app/LoginItem.swift app/Latency.swift app/Groups.swift app/Hotkey.swift app/Panel.swift app/Automation.swift app/AutomationSettings.swift app/Speed.swift app/Smart.swift app/Quiet.swift app/Weekly.swift app/Apps.swift app/SpeedChart.swift -o "$APP/Contents/MacOS/VPNRotation"
 xcrun strip -rSTx "$APP/Contents/MacOS/VPNRotation" 2>/dev/null
 cp app/AppIcon.icns app/countries.bin app/VPNRotate.sdef "$APP/Contents/Resources/"
+# Textes de l'interface : français (langue du code) et anglais
+cp -R app/fr.lproj app/en.lproj "$APP/Contents/Resources/"
 cp app/install.sh app/control.sh app/rotate.sh app/net.sh app/stats.sh "$APP/Contents/Resources/"
 
 # WireGuard est embarqué : rien à installer sur le Mac qui reçoit l'application
@@ -50,10 +52,12 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>VPN Rotate</string>
   <key>CFBundleDisplayName</key><string>VPN Rotate</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleDevelopmentRegion</key><string>fr</string>
+  <key>CFBundleLocalizations</key><array><string>fr</string><string>en</string></array>
   <key>CFBundleIdentifier</key><string>local.vpnrotate.app</string>
   <key>CFBundleExecutable</key><string>VPNRotation</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.20</string>
+  <key>CFBundleShortVersionString</key><string>2.21</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>VPNRotate.sdef</string>

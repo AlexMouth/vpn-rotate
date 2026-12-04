@@ -24,17 +24,19 @@ enum WeeklySummary {
         let bytes = history.filter { $0.server != offlineID && $0.hour >= weekAgo }
             .reduce(Int64(0)) { $0 &+ $1.received &+ $1.sent }
         guard bytes > 0 else { return nil }
-        var lines = ["Données passées par le VPN : \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))."]
+        var lines = [String(localized: "Données passées par le VPN : \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).")]
         if let fastest {
-            lines.append("Serveur le plus rapide : \(fastest.name) (\(SpeedResult.text(fastest.mbps))).")
+            lines.append(String(localized: "Serveur le plus rapide : \(fastest.name) (\(SpeedResult.text(fastest.mbps)))."))
         }
         let recent = events.filter { $0.date >= weekAgo }
         let slow = recent.filter { $0.kind == .slow }.count
         let held = recent.filter { $0.kind == .hold }.count
         var actions: [String] = []
-        if slow > 0 { actions.append("\(slow) changement\(slow > 1 ? "s" : "") pour lenteur") }
-        if held > 0 { actions.append("\(held) changement\(held > 1 ? "s" : "") reporté\(held > 1 ? "s" : "") pour ne pas vous couper") }
-        lines.append(actions.isEmpty ? "Aucune action automatique." : "Actions automatiques : " + actions.joined(separator: ", ") + ".")
+        if slow > 0 { actions.append(slow > 1 ? String(localized: "\(slow) changements pour lenteur") : String(localized: "1 changement pour lenteur")) }
+        if held > 0 { actions.append(held > 1 ? String(localized: "\(held) changements reportés pour ne pas vous couper")
+                                          : String(localized: "1 changement reporté pour ne pas vous couper")) }
+        lines.append(actions.isEmpty ? String(localized: "Aucune action automatique.")
+                     : String(localized: "Actions automatiques : \(actions.joined(separator: ", "))."))
         return lines.joined(separator: " ")
     }
 }
@@ -47,6 +49,6 @@ extension Model {
         let fastest = library.servers.compactMap { server in speeds[server.id].map { (name: server.name, mbps: $0.mbps) } }
             .max { $0.mbps < $1.mbps }
         guard let body = WeeklySummary.text(history: history, fastest: fastest, events: smartLog, now: now) else { return }
-        notifier.post("Votre semaine avec VPN Rotate", body, id: "weekly")
+        notifier.post(String(localized: "Votre semaine avec VPN Rotate"), body, id: "weekly")
     }
 }

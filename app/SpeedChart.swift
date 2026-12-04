@@ -1,11 +1,13 @@
 import Charts
 import SwiftUI
 
-// Historique du débit de chaque serveur : pour voir si un serveur ralentit avec le temps
+// Historique du débit et du temps de réponse de chaque serveur : pour voir si un serveur se dégrade avec le temps
 
 struct SpeedPoint: Codable, Equatable {
     var date: Date
     var mbps: Double
+    /// Temps de réponse en millisecondes (absent des mesures faites avant la v2.21)
+    var ms: Double?
 }
 
 enum SpeedHistory {
@@ -20,7 +22,7 @@ enum SpeedHistory {
             return Dictionary(uniqueKeysWithValues: saved.compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
         }
         // Première fois : on part des dernières mesures connues
-        return SpeedResult.load().mapValues { [SpeedPoint(date: $0.date, mbps: $0.mbps)] }
+        return SpeedResult.load().mapValues { [SpeedPoint(date: $0.date, mbps: $0.mbps, ms: $0.ms)] }
     }
 
     static func save(_ history: [UUID: [SpeedPoint]]) {
@@ -35,25 +37,52 @@ enum SpeedHistory {
         return Array(kept.suffix(perServer))
     }
 
-    /// Moyenne des dernières mesures comparée aux premières : en hausse, en baisse ou stable
-    static func trend(_ points: [SpeedPoint]) -> String? {
-        guard points.count >= 4 else { return nil }
-        let half = points.count / 2
-        let before = points.prefix(half).map(\.mbps).reduce(0, +) / Double(half)
-        let after = points.suffix(half).map(\.mbps).reduce(0, +) / Double(half)
+    /// Moyenne des dernières mesures comparée aux premières : mieux, moins bien ou stable.
+    /// Pour le débit, plus haut est mieux ; pour le temps de réponse, plus bas est mieux.
+    static func trend(_ values: [Double], metric: SpeedMetric) -> String? {
+        guard values.count >= 4 else { return nil }
+        let half = values.count / 2
+        let before = values.prefix(half).reduce(0, +) / Double(half)
+        let after = values.suffix(half).reduce(0, +) / Double(half)
         guard before > 0 else { return nil }
         let change = (after - before) / before
-        if change <= -0.25 { return "En baisse : \(Int((-change * 100).rounded())) % plus lent qu'au début." }
-        if change >= 0.25 { return "En hausse : \(Int((change * 100).rounded())) % plus rapide qu'au début." }
-        return "Stable dans le temps."
+        let percent = Int((abs(change) * 100).rounded())
+        guard abs(change) >= 0.25 else { return String(localized: "Stable dans le temps.") }
+        switch metric {
+        case .speed:
+            return change < 0 ? String(localized: "En baisse : \(percent) % plus lent qu'au début.")
+                : String(localized: "En hausse : \(percent) % plus rapide qu'au début.")
+        case .latency:
+            return change > 0 ? String(localized: "Répond \(percent) % moins vite qu'au début.")
+                : String(localized: "Répond \(percent) % plus vite qu'au début.")
+        }
     }
 }
 
-/// Courbe du débit d'un serveur choisi, dans la carte Débit des serveurs
+enum SpeedMetric: String, CaseIterable {
+    case speed, latency
+
+    func value(_ point: SpeedPoint) -> Double? {
+        switch self {
+        case .speed: point.mbps
+        case .latency: point.ms
+        }
+    }
+
+    func text(_ value: Double) -> String {
+        switch self {
+        case .speed: SpeedResult.text(value)
+        case .latency: SpeedResult.msText(value)
+        }
+    }
+}
+
+/// Courbe du débit (ou du temps de réponse) d'un serveur choisi, dans la carte Débit des serveurs
 struct SpeedChart: View {
     @EnvironmentObject var model: Model
     @StateObject private var chosen = Box<UUID?>(nil)
     @StateObject private var hovered = Box<Date?>(nil)
+    @AppStorage("speedChartMetric") private var metric = SpeedMetric.speed
 
     /// Serveurs de la liste avec au moins 2 mesures
     private var servers: [Server] {
@@ -64,10 +93,16 @@ struct SpeedChart: View {
         let list = servers
         if !list.isEmpty {
             let id = selection(list)
-            let points = model.speedHistory[id] ?? []
+            let points = (model.speedHistory[id] ?? []).filter { metric.value($0) != nil }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("Débit dans le temps").font(.subheadline.weight(.semibold))
+                    Picker("Mesure", selection: $metric) {
+                        Text("Débit").tag(SpeedMetric.speed)
+                        Text("Temps de réponse").tag(SpeedMetric.latency)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                     Spacer()
                     Picker("Serveur", selection: Binding(get: { id }, set: { chosen.value = $0 })) {
                         ForEach(list) { Text($0.name).tag($0.id) }
@@ -75,13 +110,20 @@ struct SpeedChart: View {
                     .labelsHidden()
                     .fixedSize()
                 }
-                chart(points)
-                if let trend = SpeedHistory.trend(points) {
-                    Text(trend + " \(points.count) mesures.")
-                        .font(.caption).foregroundStyle(.secondary)
+                if points.count >= 2 {
+                    chart(points)
+                    let values = points.compactMap(metric.value)
+                    if let trend = SpeedHistory.trend(values, metric: metric) {
+                        Text("\(trend) \(points.count) mesures.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("\(points.count) mesures. La tendance apparaît à partir de 4.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
-                    Text("\(points.count) mesures. La tendance apparaît à partir de 4.")
+                    Text("Pas encore assez de mesures du temps de réponse pour ce serveur. Il est mesuré avec le débit, à chaque test.")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
             }
@@ -96,31 +138,34 @@ struct SpeedChart: View {
     }
 
     private func chart(_ points: [SpeedPoint]) -> some View {
-        let average = points.map(\.mbps).reduce(0, +) / Double(max(points.count, 1))
+        let values = points.compactMap(metric.value)
+        let average = values.reduce(0, +) / Double(max(values.count, 1))
         let near = hovered.value.flatMap { date in
             points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
+        let tint = metric == .speed ? Color.accentColor : Color.teal
         return Chart {
             ForEach(points, id: \.date) { point in
-                LineMark(x: .value("Date", point.date), y: .value("Débit", point.mbps))
+                let value = metric.value(point) ?? 0
+                LineMark(x: .value("Date", point.date), y: .value("Valeur", value))
                     .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: 2))
-                PointMark(x: .value("Date", point.date), y: .value("Débit", point.mbps))
+                PointMark(x: .value("Date", point.date), y: .value("Valeur", value))
                     .symbolSize(near == point ? 70 : 28)
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(tint)
             RuleMark(y: .value("Moyenne", average))
                 .foregroundStyle(.secondary)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 .annotation(position: .top, alignment: .leading) {
-                    Text("moyenne \(SpeedResult.text(average))").font(.caption2).foregroundStyle(.secondary)
+                    Text("moyenne \(metric.text(average))").font(.caption2).foregroundStyle(.secondary)
                 }
-            if let near {
+            if let near, let value = metric.value(near) {
                 RuleMark(x: .value("Date", near.date))
                     .foregroundStyle(.tertiary)
                     .annotation(position: .top, overflowResolution: .init(x: .fit, y: .disabled)) {
                         VStack(spacing: 1) {
-                            Text(SpeedResult.text(near.mbps)).font(.caption.weight(.semibold)).monospacedDigit()
+                            Text(metric.text(value)).font(.caption.weight(.semibold)).monospacedDigit()
                             Text(near.date.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
@@ -135,7 +180,7 @@ struct SpeedChart: View {
                 AxisValueLabel { if let v = value.as(Double.self) { Text("\(Int(v))") } }
             }
         }
-        .chartYAxisLabel("Mbit/s")
+        .chartYAxisLabel(metric == .speed ? "Mbit/s" : "ms")
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                 AxisValueLabel(format: .dateTime.day().month(.abbreviated))
@@ -156,6 +201,8 @@ struct SpeedChart: View {
             }
         }
         .frame(height: 140)
-        .accessibilityLabel("Courbe du débit : \(points.count) mesures, moyenne \(SpeedResult.text(average)).")
+        .accessibilityLabel(metric == .speed
+            ? "Courbe du débit : \(points.count) mesures, moyenne \(metric.text(average))."
+            : "Courbe du temps de réponse : \(points.count) mesures, moyenne \(metric.text(average)).")
     }
 }

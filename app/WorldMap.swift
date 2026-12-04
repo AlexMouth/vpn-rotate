@@ -437,7 +437,7 @@ struct WorldMap<Overlay: View>: View {
         .glassPanel(RoundedRectangle(cornerRadius: 9, style: .continuous), shadow: 5)
     }
 
-    private func zoomButton(_ symbol: String, _ label: String, _ delta: Double) -> some View {
+    private func zoomButton(_ symbol: String, _ label: LocalizedStringKey, _ delta: Double) -> some View {
         Button { controller.zoom(by: delta, animated: true) } label: {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))

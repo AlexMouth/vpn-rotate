@@ -31,9 +31,9 @@ enum QuietReason: Equatable {
     case call, download, app(String)
     var text: String {
         switch self {
-        case .call: "appel en cours"
-        case .download: "téléchargement en cours"
-        case .app(let name): "\(name) ouverte"
+        case .call: String(localized: "appel en cours")
+        case .download: String(localized: "téléchargement en cours")
+        case .app(let name): String(localized: "\(name) ouverte")
         }
     }
     /// Au-delà, le changement se fait quand même
@@ -177,7 +177,7 @@ extension Model {
         requestHold(QuietTimes.holdMinutes)
         if FileManager.default.fileExists(atPath: sharePath + "/held"), !holdLogged {
             holdLogged = true
-            log(.hold, "Changement de serveur reporté : \(reason.text).")
+            log(.hold, String(localized: "Changement de serveur reporté : \(reason.text)."))
         }
     }
 
@@ -186,7 +186,7 @@ extension Model {
         let held = FileManager.default.fileExists(atPath: sharePath + "/held")
         clearHold()
         requestHold(0)
-        if held, !holdLogged { log(.hold, "Changement de serveur reporté puis fait à la fin.") }
+        if held, !holdLogged { log(.hold, String(localized: "Changement de serveur reporté puis fait à la fin.")) }
     }
 
     private func clearHold() {
@@ -230,7 +230,7 @@ struct QuietCard: View {
         }
     }
 
-    private func toggle(_ value: Binding<Bool>, _ title: String, _ detail: String) -> some View {
+    private func toggle(_ value: Binding<Bool>, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

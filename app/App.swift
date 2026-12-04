@@ -14,7 +14,8 @@ final class Box<Value>: ObservableObject {
 // MARK: - Outils d'affichage
 
 /// Créée une seule fois : l'affichage la demande chaque seconde
-let french = Locale(identifier: "fr_FR")
+/// Langue de l'app (français, ou celle du système si l'app est en anglais) pour les dates et les nombres
+let french = Bundle.main.preferredLocalizations.first == "fr" ? Locale(identifier: "fr_FR") : Locale.current
 
 func speedParts(_ bytesPerSecond: Double) -> (value: String, unit: String) {
     let bits = bytesPerSecond * 8
@@ -88,11 +89,11 @@ enum VPNState {
 
     var title: String {
         switch self {
-        case .connected: "Connecté"
-        case .waiting: "En attente de connexion"
-        case .paused: "VPN en pause"
-        case .noTunnel: "Aucun tunnel actif"
-        case .off: "VPN arrêté"
+        case .connected: String(localized: "Connecté")
+        case .waiting: String(localized: "En attente de connexion")
+        case .paused: String(localized: "VPN en pause")
+        case .noTunnel: String(localized: "Aucun tunnel actif")
+        case .off: String(localized: "VPN arrêté")
         }
     }
 }
@@ -128,7 +129,7 @@ extension Model {
     var resumeText: String? {
         guard let paused else { return nil }
         return paused.end > Date()
-            ? "Reprise vers \(paused.end.formatted(date: .omitted, time: .shortened))" : "Reprise imminente"
+            ? String(localized: "Reprise vers \(paused.end.formatted(date: .omitted, time: .shortened))") : String(localized: "Reprise imminente")
     }
 }
 
@@ -393,18 +394,18 @@ struct DashboardView: View {
 
     private var pinTitle: String {
         let code = model.ip?.country ?? ""
-        let city = model.ip?.city ?? "Position"
+        let city = model.ip?.city ?? String(localized: "Position")
         return code.count == 2 ? "\(flag(code)) \(city)" : city
     }
 
     private var pinDetail: String {
-        if !located { return "Localisation…" }
+        if !located { return String(localized: "Localisation…") }
         return switch model.state {
-        case .connected: "Serveur VPN"
+        case .connected: String(localized: "Serveur VPN")
         // Un tunnel partiel laisse passer une partie du trafic : on ne sait pas par où
-        case .waiting: "VPN en attente"
-        case .paused: "Vous · VPN en pause"
-        case .noTunnel, .off: "Vous · sans VPN"
+        case .waiting: String(localized: "VPN en attente")
+        case .paused: String(localized: "Vous · VPN en pause")
+        case .noTunnel, .off: String(localized: "Vous · sans VPN")
         }
     }
 
@@ -451,8 +452,8 @@ struct Countdown: View {
     @ObservedObject var live: Live
     let since: Date
     let interval: TimeInterval
-    var event = "Prochain changement"
-    var help = "Temps avant le prochain changement de serveur"
+    var event: LocalizedStringKey = "Prochain changement"
+    var help: LocalizedStringKey = "Temps avant le prochain changement de serveur"
 
     var body: some View {
         let left = max(0, since.addingTimeInterval(interval).timeIntervalSinceNow)
@@ -473,7 +474,7 @@ struct Countdown: View {
         }
         .frame(width: 80, height: 80)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(event) dans \(seconds / 60) minutes et \(seconds % 60) secondes")
+        .accessibilityLabel(Text(event) + Text(" dans \(seconds / 60) minutes et \(seconds % 60) secondes"))
         .help(help)
     }
 }
@@ -590,16 +591,16 @@ struct TrafficCard: View {
         .help("Données utilisées depuis la connexion à \(model.currentName ?? "ce serveur")")
     }
 
-    private func amount(_ title: String, _ symbol: String, _ color: Color, _ bytes: Int64) -> some View {
+    private func amount(_ title: LocalizedStringKey, _ symbol: String, _ color: Color, _ bytes: Int64) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: symbol).font(.caption.weight(.semibold)).foregroundStyle(color)
             Text(dataSize(bytes)).font(.system(size: 19, weight: .semibold, design: .rounded)).monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title) \(dataSize(bytes))")
+        .accessibilityLabel(Text(title) + Text(verbatim: " " + dataSize(bytes)))
     }
 
-    private func rate(_ title: String, _ symbol: String, _ color: Color, _ value: Double) -> some View {
+    private func rate(_ title: LocalizedStringKey, _ symbol: String, _ color: Color, _ value: Double) -> some View {
         let parts = speedParts(value)
         return VStack(alignment: .leading, spacing: 2) {
             Label(title, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(color)
@@ -803,8 +804,7 @@ struct ServersView: View {
              ? "Appliquez les changements pour pouvoir choisir un serveur."
              : movable
              ? "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer."
-             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. "
-                + "Pour changer l'ordre, affichez tous les serveurs sans les regrouper par pays.")
+             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. Pour changer l'ordre, affichez tous les serveurs sans les regrouper par pays.")
             .font(.callout).foregroundStyle(.secondary)
     }
 
@@ -885,16 +885,16 @@ struct ServersView: View {
         let measured = model.latencies.values.filter { $0.milliseconds != nil }.count
         let title: String
         if let first = fastest.first, let time {
-            title = fastest.count == 1 ? "Le plus rapide à répondre : \(first.name) (\(time) ms)"
-                : "\(fastest.count) serveurs à égalité (\(time) ms)"
+            title = fastest.count == 1 ? String(localized: "Le plus rapide à répondre : \(first.name) (\(time) ms)")
+                : String(localized: "\(fastest.count) serveurs à égalité (\(time) ms)")
         } else {
-            title = measured == 0 ? "Aucun serveur ne répond au ping" : "Un seul serveur mesuré"
+            title = measured == 0 ? String(localized: "Aucun serveur ne répond au ping") : String(localized: "Un seul serveur mesuré")
         }
         let detail = fastest.isEmpty
-            ? "Impossible de comparer. Un serveur sans réponse au ping peut quand même fonctionner."
-            : "Temps de réponse seulement, pas le débit. Un serveur sans réponse au ping peut quand même fonctionner."
+            ? String(localized: "Impossible de comparer. Un serveur sans réponse au ping peut quand même fonctionner.")
+            : String(localized: "Temps de réponse seulement, pas le débit. Un serveur sans réponse au ping peut quand même fonctionner.")
         // En rotation, se connecter à un seul serveur arrête la rotation : le bouton le dit
-        let action = model.library.single ? "Se connecter" : "Rester sur ce serveur"
+        let action = model.library.single ? String(localized: "Se connecter") : String(localized: "Rester sur ce serveur")
         return HStack(spacing: 12) {
             Image(systemName: "gauge.with.dots.needle.67percent")
                 .font(.title2).foregroundStyle(fastest.isEmpty ? Color.secondary : Color.accentColor)
@@ -934,8 +934,8 @@ struct ServersView: View {
             .foregroundStyle(fastest ? Color.accentColor : Color.secondary)
             .help(fastest ? "Temps de réponse le plus court" : "Temps de réponse")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Temps de réponse : \(latency.milliseconds ?? 0) millisecondes"
-                                + (fastest ? ", le plus court" : ""))
+            .accessibilityLabel(fastest ? "Temps de réponse : \(latency.milliseconds ?? 0) millisecondes, le plus court"
+                                : "Temps de réponse : \(latency.milliseconds ?? 0) millisecondes")
         case .silent:
             Text("Pas de réponse").font(.callout).foregroundStyle(.tertiary)
                 .help("Ce serveur n'a pas assez répondu au ping pour être comparé. Il peut quand même fonctionner.")
@@ -1027,19 +1027,19 @@ struct ServersView: View {
     /// « à 14:05 », ou « à demain 14:05 »
     private func benchedTime(_ date: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
-        return Calendar.current.isDateInToday(date) ? "à \(time)" : "à demain \(time)"
+        return Calendar.current.isDateInToday(date) ? String(localized: "à \(time)") : String(localized: "à demain \(time)")
     }
 
     private func subtitle(_ server: Server) -> String {
         let country = countryCode(in: server.name).map(countryName)
         if model.library.single {
-            return [country, server.id == model.library.singleServer ? "Serveur choisi" : nil, speed(server)]
+            return [country, server.id == model.library.singleServer ? String(localized: "Serveur choisi") : nil, speed(server)]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         let position = model.library.servers.filter(\.enabled).firstIndex { $0.id == server.id }
         let state: String
-        if let position { state = model.library.random ? "Dans la rotation" : "N° \(position + 1) dans la rotation" }
-        else { state = "Hors rotation" }
+        if let position { state = model.library.random ? String(localized: "Dans la rotation") : String(localized: "N° \(position + 1) dans la rotation") }
+        else { state = String(localized: "Hors rotation") }
         return [country, state, speed(server)].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -1083,8 +1083,8 @@ struct IconBadge: View {
 struct SettingsCard<Content: View>: View {
     let symbol: String
     let color: Color
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringKey
+    let subtitle: LocalizedStringKey
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -1227,7 +1227,8 @@ struct SettingsPage: View {
     private var frequency: some View {
         let perDay = max(1, 1440 / model.library.minutes)
         return SettingsCard(symbol: "timer", color: .blue, title: "Fréquence de rotation",
-                            subtitle: "Environ \(perDay) changement\(perDay > 1 ? "s" : "") par jour, avec une brève coupure à chaque fois.") {
+                            subtitle: perDay > 1 ? "Environ \(perDay) changements par jour, avec une brève coupure à chaque fois."
+                                : "Environ 1 changement par jour, avec une brève coupure à chaque fois.") {
             HStack(spacing: 8) {
                 ForEach(presets, id: \.self) { value in
                     ChoiceTile(selected: model.library.minutes == value) {
@@ -1271,7 +1272,7 @@ struct SettingsPage: View {
         }
     }
 
-    private func tile(_ selected: Bool, _ symbol: String, _ title: String, _ detail: String,
+    private func tile(_ selected: Bool, _ symbol: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey,
                       action: @escaping () -> Void) -> some View {
         ChoiceTile(selected: selected, action: action) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1311,7 +1312,7 @@ struct SettingsPage: View {
         }
     }
 
-    private func notifyToggle(_ isOn: Binding<Bool>, _ title: String, _ detail: String) -> some View {
+    private func notifyToggle(_ isOn: Binding<Bool>, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
         Toggle(isOn: Binding(get: { isOn.wrappedValue },
                              set: { isOn.wrappedValue = $0; if $0 { model.enableNotifications() } })) {
             VStack(alignment: .leading, spacing: 2) {
@@ -1431,11 +1432,11 @@ struct SettingsPage: View {
     private func saveBackup() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "Sauvegarde VPN Rotate.json"
+        panel.nameFieldStringValue = String(localized: "Sauvegarde VPN Rotate.json")
         panel.begin { response in
             MainActor.assumeIsolated {
                 guard response == .OK, let url = panel.url else { return }
-                if model.exportBackup(to: url) { backupNote.value = "Sauvegarde enregistrée : \(url.lastPathComponent)" }
+                if model.exportBackup(to: url) { backupNote.value = String(localized: "Sauvegarde enregistrée : \(url.lastPathComponent)") }
             }
         }
     }
@@ -1750,6 +1751,8 @@ struct LogPage: View {
 enum Page: String, CaseIterable, Identifiable {
     case home = "Carte", servers = "Serveurs", stats = "Statistiques", settings = "Réglages", log = "Journal"
     var id: Self { self }
+    /// Nom affiché, traduit
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
     var symbol: String {
         switch self {
         case .home: "map"
@@ -1764,13 +1767,13 @@ enum Page: String, CaseIterable, Identifiable {
 struct Banner<Trailing: View>: View {
     let symbol: String
     let color: Color
-    let text: String
+    let text: Text
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).foregroundStyle(color)
-            Text(text).lineLimit(3).textSelection(.enabled)
+            text.lineLimit(3).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             trailing
@@ -1788,20 +1791,20 @@ struct Banners: View {
     var body: some View {
         VStack(spacing: 8) {
             if let message = model.message {
-                Banner(symbol: "exclamationmark.octagon.fill", color: .red, text: message) {
+                Banner(symbol: "exclamationmark.octagon.fill", color: .red, text: Text(verbatim: message)) {
                     Button { model.message = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.borderless).accessibilityLabel("Fermer le message")
                 }
             }
             if !model.hasWireGuard {
                 Banner(symbol: "wrench.and.screwdriver.fill", color: .orange,
-                       text: "WireGuard n'est pas inclus dans cette copie de l'application.") { EmptyView() }
+                       text: Text("WireGuard n'est pas inclus dans cette copie de l'application.")) { EmptyView() }
             }
             if model.installed && !model.pending && (model.scriptsOutdated || !model.statsEnabled) {
                 Banner(symbol: "arrow.down.circle.fill", color: .blue,
                        text: model.paused == nil
-                           ? "Réappliquez les réglages pour installer la mise à jour (brève coupure)."
-                           : "Réappliquez les réglages pour installer la mise à jour (met fin à la pause).") {
+                           ? Text("Réappliquez les réglages pour installer la mise à jour (brève coupure).")
+                           : Text("Réappliquez les réglages pour installer la mise à jour (met fin à la pause).")) {
                     Button("Mettre à jour") { model.apply() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy || !model.hasWireGuard || !model.canStart)
@@ -1809,9 +1812,9 @@ struct Banners: View {
             }
             if model.pending {
                 Banner(symbol: "arrow.triangle.2.circlepath", color: .orange,
-                       text: !model.canStart ? "\(model.startHint) pour appliquer."
-                           : model.paused == nil ? "Modifications non appliquées."
-                           : "Modifications non appliquées. Les appliquer met fin à la pause.") {
+                       text: !model.canStart ? Text("\(model.startHint) pour appliquer.")
+                           : model.paused == nil ? Text("Modifications non appliquées.")
+                           : Text("Modifications non appliquées. Les appliquer met fin à la pause.")) {
                     Button("Appliquer") { model.apply() }
                         .buttonStyle(.borderedProminent).disabled(!model.canApply)
                         .keyboardShortcut("s")
@@ -1889,7 +1892,7 @@ struct RootView: View {
 
     private var sheetTitle: String? {
         switch page.value {
-        case .stats, .settings, .log: page.value.rawValue
+        case .stats, .settings, .log: page.value.label
         case .home, .servers: nil
         }
     }
@@ -1907,7 +1910,7 @@ struct RootView: View {
     private var shortcuts: some View {
         Group {
             ForEach(Array(Page.allCases.enumerated()), id: \.element) { index, item in
-                Button(item.rawValue) { page.value = item }
+                Button(item.label) { page.value = item }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
             Button("Ajouter") { importing.value = true }.keyboardShortcut("o")

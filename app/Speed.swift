@@ -6,6 +6,8 @@ import SwiftUI
 struct SpeedResult: Codable, Equatable {
     var mbps: Double
     var date: Date
+    /// Temps de réponse en millisecondes (absent des mesures faites avant la v2.21)
+    var ms: Double?
 
     private static let key = "serverSpeeds"
 
@@ -23,6 +25,19 @@ struct SpeedResult: Codable, Equatable {
     static func text(_ mbps: Double) -> String {
         mbps < 10 ? String(format: "%.1f Mbit/s", mbps) : String(format: "%.0f Mbit/s", mbps)
     }
+
+    static func msText(_ ms: Double) -> String { String(format: "%.0f ms", ms) }
+}
+
+/// Résultat d'une mesure : débit et temps de réponse
+struct SpeedSample {
+    var mbps: Double
+    var ms: Double?
+
+    var text: String {
+        guard let ms else { return SpeedResult.text(mbps) }
+        return String(localized: "\(SpeedResult.text(mbps)), réponse en \(SpeedResult.msText(ms))")
+    }
 }
 
 enum SpeedProbe {
@@ -30,8 +45,9 @@ enum SpeedProbe {
     static let base = ProcessInfo.processInfo.environment["VPNROTATE_SPEED_URL"]
         ?? "https://speed.cloudflare.com/__down"
 
-    /// Télécharge par morceaux de 5 Mo pendant environ 8 secondes (40 Mo au plus). nil : échec.
-    static func measure(seconds: Double = 8, maxBytes: Int = 40_000_000) async -> Double? {
+    /// Temps de réponse, puis téléchargement par morceaux de 5 Mo pendant environ 8 secondes (40 Mo au plus).
+    /// nil : échec.
+    static func measure(seconds: Double = 8, maxBytes: Int = 40_000_000) async -> SpeedSample? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 25
@@ -39,6 +55,7 @@ enum SpeedProbe {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         guard let url = URL(string: base + "?bytes=5000000") else { return nil }
+        let ms = await latency(session)
         var total = 0
         let start = Date()
         while Date().timeIntervalSince(start) < seconds, total < maxBytes {
@@ -53,7 +70,22 @@ enum SpeedProbe {
         }
         let elapsed = Date().timeIntervalSince(start)
         guard total >= 1_000_000, elapsed > 0 else { return nil }
-        return Double(total) * 8 / elapsed / 1_000_000
+        return SpeedSample(mbps: Double(total) * 8 / elapsed / 1_000_000, ms: ms)
+    }
+
+    /// Temps de réponse : 6 requêtes vides sur la même connexion. La première (ouverture de la
+    /// connexion chiffrée) est ignorée, on garde la valeur du milieu des 5 autres, en millisecondes.
+    static func latency(_ session: URLSession) async -> Double? {
+        guard let url = URL(string: base + "?bytes=0") else { return nil }
+        var times: [Double] = []
+        for index in 0..<6 {
+            if Task.isCancelled { return nil }
+            let start = Date()
+            guard let (_, response) = try? await session.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            if index > 0 { times.append(Date().timeIntervalSince(start) * 1000) }
+        }
+        return times.sorted()[times.count / 2]
     }
 
     /// Petit téléchargement (100 Ko) pour repérer une connexion qui rame. Durée en secondes, nil : échec.
@@ -73,29 +105,30 @@ enum SpeedProbe {
 }
 
 extension Model {
-    func record(_ mbps: Double, for server: UUID) {
-        speeds[server] = SpeedResult(mbps: mbps, date: Date())
+    func record(_ sample: SpeedSample, for server: UUID) {
+        speeds[server] = SpeedResult(mbps: sample.mbps, date: Date(), ms: sample.ms)
         SpeedResult.save(speeds)
-        speedHistory[server] = SpeedHistory.append(SpeedPoint(date: Date(), mbps: mbps), to: speedHistory[server] ?? [])
+        let point = SpeedPoint(date: Date(), mbps: sample.mbps, ms: sample.ms)
+        speedHistory[server] = SpeedHistory.append(point, to: speedHistory[server] ?? [])
         SpeedHistory.save(speedHistory)
     }
 
     /// Mesure le serveur actuel (ou la connexion sans VPN) et renvoie une phrase
     func measureCurrentSpeed() async -> String {
-        guard speedStatus == nil else { return "Un test de débit est déjà en cours." }
+        guard speedStatus == nil else { return String(localized: "Un test de débit est déjà en cours.") }
         let id = currentID, server = connectedServer, name = currentName, change = session
         let connected = id != nil && tunnelInterface != nil && paused == nil && !busy
-        speedStatus = connected ? "Mesure de \(name ?? "ce serveur")…" : "Mesure sans VPN…"
+        speedStatus = connected ? String(localized: "Mesure de \(name ?? String(localized: "ce serveur"))…") : String(localized: "Mesure sans VPN…")
         defer { speedStatus = nil }
-        guard let mbps = await SpeedProbe.measure() else {
-            return "Mesure impossible : connexion trop lente ou coupée."
+        guard let sample = await SpeedProbe.measure() else {
+            return String(localized: "Mesure impossible : connexion trop lente ou coupée.")
         }
-        guard connected else { return "Débit sans VPN : \(SpeedResult.text(mbps))." }
+        guard connected else { return String(localized: "Débit sans VPN : \(sample.text).") }
         guard let server, currentID == id, session == change else {
-            return "Le serveur a changé pendant la mesure : résultat ignoré."
+            return String(localized: "Le serveur a changé pendant la mesure : résultat ignoré.")
         }
-        record(mbps, for: server)
-        return "\(name ?? "Serveur") : \(SpeedResult.text(mbps))."
+        record(sample, for: server)
+        return String(localized: "\(name ?? String(localized: "Serveur")) : \(sample.text).")
     }
 
     /// Possible seulement en rotation, VPN en marche et réglages appliqués
@@ -113,42 +146,46 @@ extension Model {
             (id: String(format: "vpn%02d", $0.offset + 1), server: $0.element.id, name: $0.element.name)
         }
         let start = currentID
-        speedStatus = "Préparation…"
+        speedStatus = String(localized: "Préparation…")
         autoSpeedRunning = auto
         speedTask = Task { @MainActor in
             var measured = 0
             for (index, entry) in entries.enumerated() {
                 guard !Task.isCancelled, installed, paused == nil else { break }
-                speedStatus = (auto ? "Mesure de la semaine, serveur " : "Serveur ") + "\(index + 1) sur \(entries.count) : \(entry.name)"
+                speedStatus = auto ? String(localized: "Mesure de la semaine, serveur \(index + 1) sur \(entries.count) : \(entry.name)")
+                    : String(localized: "Serveur \(index + 1) sur \(entries.count) : \(entry.name)")
                 if currentID != entry.id {
                     guard await waitIdle() else { break }
                     changeNow(entry.id)
                 }
                 guard await waitConnected(to: entry.id) else { continue }
                 let change = session
-                if let mbps = await SpeedProbe.measure(), !Task.isCancelled,
+                if let sample = await SpeedProbe.measure(), !Task.isCancelled,
                    currentID == entry.id, session == change {
-                    record(mbps, for: entry.server)
+                    record(sample, for: entry.server)
                     measured += 1
                 }
             }
             // Retour au serveur de départ
             if let start, await waitIdle(), installed, paused == nil, currentID != start {
-                speedStatus = "Retour au serveur de départ…"
+                speedStatus = String(localized: "Retour au serveur de départ…")
                 changeNow(start)
             }
-            let plural = measured > 1 ? "s" : ""
             if auto {
                 autoSpeedRunning = false
                 if Task.isCancelled {
-                    log(.remeasure, "Mesure de la semaine interrompue : \(measured) serveur\(plural) mesuré\(plural).")
+                    log(.remeasure, measured > 1 ? String(localized: "Mesure de la semaine interrompue : \(measured) serveurs mesurés.")
+                        : String(localized: "Mesure de la semaine interrompue : \(measured) serveur mesuré."))
                 } else {
-                    log(.remeasure, "Mesure de la semaine : \(measured) serveur\(plural) sur \(entries.count) mesuré\(plural).")
+                    log(.remeasure, measured > 1 ? String(localized: "Mesure de la semaine : \(measured) serveurs sur \(entries.count) mesurés.")
+                        : String(localized: "Mesure de la semaine : \(measured) serveur sur \(entries.count) mesuré."))
                 }
             } else {
-                message = Task.isCancelled ? "Test de débit arrêté (\(measured) serveur\(measured > 1 ? "s" : "") mesuré\(measured > 1 ? "s" : ""))."
+                message = Task.isCancelled ? (measured > 1 ? String(localized: "Test de débit arrêté (\(measured) serveurs mesurés).")
+                                               : String(localized: "Test de débit arrêté (\(measured) serveur mesuré)."))
                     : measured == entries.count ? nil
-                    : "\(entries.count - measured) serveur\(entries.count - measured > 1 ? "s" : "") n'\(entries.count - measured > 1 ? "ont" : "a") pas pu être mesuré\(entries.count - measured > 1 ? "s" : "")."
+                    : entries.count - measured > 1 ? String(localized: "\(entries.count - measured) serveurs n'ont pas pu être mesurés.")
+                    : String(localized: "1 serveur n'a pas pu être mesuré.")
             }
             speedStatus = nil
             speedTask = nil
@@ -320,6 +357,11 @@ struct SpeedCard: View {
                                 Text("hors rotation").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if let ms = result.ms {
+                                Text(SpeedResult.msText(ms)).monospacedDigit().font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .help("Temps de réponse")
+                            }
                             Text(SpeedResult.text(result.mbps)).monospacedDigit().font(.callout.weight(.medium))
                         }
                         GeometryReader { geo in
@@ -338,7 +380,8 @@ struct SpeedCard: View {
                 if !slow.isEmpty && !model.library.single {
                     Divider()
                     HStack {
-                        Text("\(slow.count) serveur\(slow.count > 1 ? "s" : "") deux fois plus lent\(slow.count > 1 ? "s" : "") que le plus rapide.")
+                        Text(slow.count > 1 ? String(localized: "\(slow.count) serveurs deux fois plus lents que le plus rapide.")
+                             : String(localized: "1 serveur deux fois plus lent que le plus rapide."))
                             .font(.callout).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button("Retirer de la rotation") { model.dropSlowServers() }

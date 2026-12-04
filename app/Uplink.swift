@@ -7,7 +7,7 @@ enum Uplink: Equatable {
 
     var title: String {
         switch self {
-        case .cable: "Câble"
+        case .cable: String(localized: "Câble")
         case .wifi: "Wi-Fi"
         }
     }

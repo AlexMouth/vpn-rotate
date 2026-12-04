@@ -59,7 +59,7 @@ struct MenuBarMenu: View {
         if let ip = model.ip {
             Text("IP \(ip.ip)" + ([ip.city, ip.country].compactMap { $0 }.isEmpty ? ""
                 : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", "))
-                + (model.sameIP ? " · inchangée" : ""))
+                + (model.sameIP ? String(localized: " · inchangée") : ""))
         }
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
         if model.state == .paused, let text = model.resumeText { Text(text) }
@@ -109,9 +109,9 @@ struct MenuBarMenu: View {
     }
 
     private var headline: String {
-        if model.busy { return "Opération en cours…" }
-        if model.state == .connected, let name = model.currentName { return "Connecté : \(name)" }
-        if model.state == .waiting, let name = model.tunnelName { return "En attente de connexion : \(name)" }
+        if model.busy { return String(localized: "Opération en cours…") }
+        if model.state == .connected, let name = model.currentName { return String(localized: "Connecté : \(name)") }
+        if model.state == .waiting, let name = model.tunnelName { return String(localized: "En attente de connexion : \(name)") }
         return model.state.title
     }
 

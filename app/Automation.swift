@@ -95,12 +95,12 @@ extension Model {
             stop()
             // busy : l'action est vraiment partie
             if busy, notifier.alerts {
-                notifier.post("VPN arrêté", "« \(ssid) » est un réseau de confiance.", id: "wifi")
+                notifier.post(String(localized: "VPN arrêté"), String(localized: "« \(ssid) » est un réseau de confiance."), id: "wifi")
             }
         } else if WiFiRules.startElsewhere, !installed, canStart {
             apply()
             if busy, notifier.alerts {
-                notifier.post("VPN démarré", "Connexion au réseau « \(ssid) ».", id: "wifi")
+                notifier.post(String(localized: "VPN démarré"), String(localized: "Connexion au réseau « \(ssid) »."), id: "wifi")
             }
         }
     }
@@ -169,9 +169,9 @@ struct LeakReport: Equatable {
     /// Texte pour AppleScript et Raccourcis
     var text: String {
         let lines = items.map { item in
-            "\(item.ok == true ? "OK" : item.ok == false ? "PROBLÈME" : "INFO") – \(item.title) : \(item.detail)"
+            "\(item.ok == true ? "OK" : item.ok == false ? String(localized: "PROBLÈME") : "INFO") – \(item.title) : \(item.detail)"
         }
-        let summary = problems == 0 ? "Aucune fuite détectée." : "\(problems) problème\(problems > 1 ? "s" : "") détecté\(problems > 1 ? "s" : "")."
+        let summary = problems == 0 ? String(localized: "Aucune fuite détectée.") : problems == 1 ? String(localized: "1 problème détecté.") : String(localized: "\(problems) problèmes détectés.")
         return ([summary] + lines).joined(separator: "\n")
     }
 }
@@ -222,10 +222,10 @@ extension Model {
         let connected = tunnel != nil && currentID != nil && paused == nil
         var items: [LeakItem] = []
 
-        items.append(LeakItem(title: "Tunnel VPN",
-                              detail: connected ? "Connecté à \(currentName ?? "un serveur") (\(tunnel ?? "?"))."
-                                  : paused != nil ? "En pause : votre vraie adresse est visible."
-                                  : "VPN arrêté : votre vraie adresse est visible.",
+        items.append(LeakItem(title: String(localized: "Tunnel VPN"),
+                              detail: connected ? String(localized: "Connecté à \(currentName ?? String(localized: "un serveur")) (\(tunnel ?? "?")).")
+                                  : paused != nil ? String(localized: "En pause : votre vraie adresse est visible.")
+                                  : String(localized: "VPN arrêté : votre vraie adresse est visible."),
                               ok: connected))
 
         await fetchIP()
@@ -234,16 +234,16 @@ extension Model {
             let org = ip.org.map { " (\($0))" } ?? ""
             if connected {
                 let same = home == ip.ip
-                items.append(LeakItem(title: "Adresse publique",
-                                      detail: same ? "\(ip.ip)\(org) : c'est votre adresse sans VPN."
-                                          : home == nil ? "\(ip.ip)\(org). Adresse sans VPN pas encore connue pour comparer."
-                                          : "\(ip.ip)\(org), différente de votre adresse sans VPN.",
+                items.append(LeakItem(title: String(localized: "Adresse publique"),
+                                      detail: same ? String(localized: "\(ip.ip)\(org) : c'est votre adresse sans VPN.")
+                                          : home == nil ? String(localized: "\(ip.ip)\(org). Adresse sans VPN pas encore connue pour comparer.")
+                                          : String(localized: "\(ip.ip)\(org), différente de votre adresse sans VPN."),
                                       ok: home == nil ? nil : !same))
             } else {
-                items.append(LeakItem(title: "Adresse publique", detail: "\(ip.ip)\(org).", ok: nil))
+                items.append(LeakItem(title: String(localized: "Adresse publique"), detail: "\(ip.ip)\(org).", ok: nil))
             }
         } else {
-            items.append(LeakItem(title: "Adresse publique", detail: "Impossible de la lire pour l'instant.", ok: nil))
+            items.append(LeakItem(title: String(localized: "Adresse publique"), detail: String(localized: "Impossible de la lire pour l'instant."), ok: nil))
         }
 
         let (dns, ipv6) = await Task.detached {
@@ -251,30 +251,30 @@ extension Model {
             return (servers, LeakProbe.route(to: LeakProbe.ipv6Probe))
         }.value
         if dns.isEmpty {
-            items.append(LeakItem(title: "Serveurs DNS", detail: "Aucun serveur DNS trouvé.", ok: nil))
+            items.append(LeakItem(title: String(localized: "Serveurs DNS"), detail: String(localized: "Aucun serveur DNS trouvé."), ok: nil))
         } else {
             let outside = dns.filter { !($0.1?.hasPrefix("utun") ?? false) }
-            let list = dns.map { "\($0.0) via \($0.1.map { $0.hasPrefix("utun") ? "le tunnel" : $0 } ?? "aucune route")" }
+            let list = dns.map { "\($0.0) via \($0.1.map { $0.hasPrefix("utun") ? String(localized: "le tunnel") : $0 } ?? String(localized: "aucune route"))" }
                 .joined(separator: ", ")
-            items.append(LeakItem(title: "Serveurs DNS",
-                                  detail: connected && outside.isEmpty ? "Tous passent par le tunnel : \(list)."
-                                      : connected ? "Certains passent hors du tunnel : \(list)." : list + ".",
+            items.append(LeakItem(title: String(localized: "Serveurs DNS"),
+                                  detail: connected && outside.isEmpty ? String(localized: "Tous passent par le tunnel : \(list).")
+                                      : connected ? String(localized: "Certains passent hors du tunnel : \(list).") : list + ".",
                                   ok: connected ? outside.isEmpty : nil))
         }
 
         let v6ok = ipv6 == nil || ipv6?.hasPrefix("utun") == true
         items.append(LeakItem(title: "IPv6",
-                              detail: ipv6 == nil ? "Bloqué : aucune route IPv6 ne mène à Internet, rien ne peut sortir par là."
-                                  : v6ok ? "Passe par le tunnel."
-                                  : "Peut sortir par \(ipv6!), hors du tunnel.",
+                              detail: ipv6 == nil ? String(localized: "Bloqué : aucune route IPv6 ne mène à Internet, rien ne peut sortir par là.")
+                                  : v6ok ? String(localized: "Passe par le tunnel.")
+                                  : String(localized: "Peut sortir par \(ipv6!), hors du tunnel."),
                               ok: connected ? v6ok : nil))
 
         let blocking = (applied ?? library).killSwitch
-        items.append(LeakItem(title: "Blocage hors VPN",
-                              detail: !installed ? (blocking ? "Activé dans les réglages : il agira quand le VPN tournera."
-                                                             : "Désactivé dans les réglages.")
-                                  : blocking ? "Activé : rien ne sort si le tunnel tombe."
-                                  : "Désactivé : votre vraie adresse peut sortir si le tunnel tombe.",
+        items.append(LeakItem(title: String(localized: "Blocage hors VPN"),
+                              detail: !installed ? (blocking ? String(localized: "Activé dans les réglages : il agira quand le VPN tournera.")
+                                                             : String(localized: "Désactivé dans les réglages."))
+                                  : blocking ? String(localized: "Activé : rien ne sort si le tunnel tombe.")
+                                  : String(localized: "Désactivé : votre vraie adresse peut sortir si le tunnel tombe."),
                               ok: installed ? blocking : nil))
 
         let report = LeakReport(date: Date(), items: items)
@@ -285,14 +285,14 @@ extension Model {
     /// Résumé de l'état, pour AppleScript et Raccourcis
     var statusText: String {
         if let pause = paused, pause.end > Date() {
-            return "En pause jusqu'à \(pause.end.formatted(date: .omitted, time: .shortened))."
+            return String(localized: "En pause jusqu'à \(pause.end.formatted(date: .omitted, time: .shortened)).")
         }
         if let name = currentName {
             let address = ip.map { " – IP \($0.ip)" + ($0.country.map { " (\($0))" } ?? "") } ?? ""
-            return "Connecté à \(name)\(address)."
+            return String(localized: "Connecté à \(name)\(address).")
         }
-        if installed { return "VPN en cours de connexion." }
-        return "VPN arrêté."
+        if installed { return String(localized: "VPN en cours de connexion.") }
+        return String(localized: "VPN arrêté.")
     }
 }
 
@@ -301,7 +301,7 @@ enum LeakWatch {
     static let key = "autoLeakCheck"
     static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     /// Seuls ces points comptent pour l'alerte : le blocage est un choix des réglages
-    static let watched: Set<String> = ["Adresse publique", "Serveurs DNS", "IPv6"]
+    static let watched: Set<String> = [String(localized: "Adresse publique"), String(localized: "Serveurs DNS"), "IPv6"]
 }
 
 extension Model {
@@ -325,11 +325,11 @@ extension Model {
     /// Se connecte à un serveur de ce pays (code « CH » ou nom « Suisse » / « Switzerland »)
     func connect(country asked: String) -> String {
         guard let code = Self.regionCode(matching: asked) else {
-            return "Pays inconnu : \(asked)."
+            return String(localized: "Pays inconnu : \(asked).")
         }
         let label = countryName(code)
         if currentName.flatMap(countryCode(in:)) == code, paused == nil {
-            return "Déjà connecté en \(label) (\(currentName ?? ""))."
+            return String(localized: "Déjà connecté en \(label) (\(currentName ?? "")).")
         }
         // En rotation, un serveur déjà installé suffit : pas besoin de réappliquer
         if installed, let applied, !applied.single, !pending, !scriptsOutdated {
@@ -337,15 +337,15 @@ extension Model {
             let matches = installedIDs.filter { (activeNames[$0]).flatMap(countryCode(in:)) == code }
             if let id = matches.randomElement() {
                 changeNow(id)
-                return "Connexion à \(activeNames[id] ?? id) (\(label))."
+                return String(localized: "Connexion à \(activeNames[id] ?? id) (\(label)).")
             }
         }
         let candidates = library.servers.filter { countryCode(in: $0.name) == code }
         let best = candidates.filter(\.favorite).randomElement() ?? candidates.filter(\.enabled).randomElement()
             ?? candidates.randomElement()
-        guard let server = best else { return "Aucun serveur en \(label) dans votre liste." }
+        guard let server = best else { return String(localized: "Aucun serveur en \(label) dans votre liste.") }
         connectOnly(server)
-        return "Connexion à \(server.name) (\(label)), en serveur unique."
+        return String(localized: "Connexion à \(server.name) (\(label)), en serveur unique.")
     }
 
     /// Code pays à partir de ce qu'on a tapé, sans tenir compte des accents ni des majuscules
@@ -427,7 +427,7 @@ final class VRPauseCommand: NSScriptCommand {
 @objc(VRStatusCommand)
 final class VRStatusCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
-        MainActor.assumeIsolated { scriptModel()?.statusText ?? "VPN Rotate n'est pas prêt." }
+        MainActor.assumeIsolated { scriptModel()?.statusText ?? String(localized: "VPN Rotate n'est pas prêt.") }
     }
 }
 
@@ -435,7 +435,7 @@ final class VRStatusCommand: NSScriptCommand {
 final class VRLeaksCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         MainActor.assumeIsolated {
-            guard let model = scriptModel() else { return "VPN Rotate n'est pas prêt." }
+            guard let model = scriptModel() else { return String(localized: "VPN Rotate n'est pas prêt.") }
             // Réponse quand la vérification est finie
             suspendExecution()
             Task { @MainActor in
@@ -452,8 +452,8 @@ final class VRCountryCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         let asked = (directParameter as? String) ?? ""
         return MainActor.assumeIsolated {
-            guard let model = scriptModel() else { return "VPN Rotate n'est pas prêt." }
-            guard !model.busy else { return "Une action est déjà en cours, réessayez dans un instant." }
+            guard let model = scriptModel() else { return String(localized: "VPN Rotate n'est pas prêt.") }
+            guard !model.busy else { return String(localized: "Une action est déjà en cours, réessayez dans un instant.") }
             return model.connect(country: asked)
         }
     }
@@ -463,7 +463,7 @@ final class VRCountryCommand: NSScriptCommand {
 final class VRSpeedCommand: NSScriptCommand {
     override func performDefaultImplementation() -> Any? {
         MainActor.assumeIsolated {
-            guard let model = scriptModel() else { return "VPN Rotate n'est pas prêt." }
+            guard let model = scriptModel() else { return String(localized: "VPN Rotate n'est pas prêt.") }
             suspendExecution()
             Task { @MainActor in
                 let text = await model.measureCurrentSpeed()

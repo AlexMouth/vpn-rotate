@@ -14,7 +14,7 @@ enum ServerGroup: Hashable {
 
     var title: String {
         switch self {
-        case .all: "Tous les serveurs"
+        case .all: String(localized: "Tous les serveurs")
         case .favorites: "Favoris"
         case .continent(let code): french.localizedString(forRegionCode: code) ?? code
         case .country(let code): "\(flag(code)) \(countryName(code))"

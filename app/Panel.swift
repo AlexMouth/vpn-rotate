@@ -157,8 +157,9 @@ struct ControlPanel: View {
 
     private func pauseWarning(_ resume: String) -> some View {
         Label {
-            Text("Votre vraie adresse est visible" + (model.applied?.killSwitch ?? true
-                 ? ", et le blocage hors VPN est levé. " : ". ") + resume + ".")
+            Text((model.applied?.killSwitch ?? true
+                  ? String(localized: "Votre vraie adresse est visible, et le blocage hors VPN est levé.")
+                  : String(localized: "Votre vraie adresse est visible.")) + " " + resume + ".")
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "eye.fill").foregroundStyle(VPNState.paused.color)
@@ -195,7 +196,7 @@ struct ControlPanel: View {
                 .glassProminentButton()
                 .disabled(!model.canApply)
                 .help(!model.canStart ? model.startHint
-                      : model.library.single ? "Se connecter au serveur choisi" : "Démarrer la rotation")
+                      : model.library.single ? String(localized: "Se connecter au serveur choisi") : String(localized: "Démarrer la rotation"))
                 if model.library.single { singleMenu }
                 Text("Quittez d'abord toute autre application VPN.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -271,7 +272,7 @@ struct ControlPanel: View {
                           : server.id == chosen?.id)
             }
         } label: {
-            Label(model.installed ? "Serveurs" : chosen?.name ?? "Choisir un serveur",
+            Label(model.installed ? String(localized: "Serveurs") : chosen?.name ?? String(localized: "Choisir un serveur"),
                   systemImage: "list.bullet").lineLimit(1)
         }
     }
@@ -311,7 +312,7 @@ struct ControlPanel: View {
                 Button { page = item } label: {
                     HStack(spacing: 10) {
                         Image(systemName: item.symbol).frame(width: 20)
-                        Text(item.rawValue)
+                        Text(item.label)
                         Spacer()
                         if item == .servers {
                             Text("\(model.library.servers.count)").monospacedDigit().foregroundStyle(.secondary)
@@ -323,7 +324,7 @@ struct ControlPanel: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("\(item.rawValue) (⌘\(index + 1))")
+                .help("\(item.label) (⌘\(index + 1))")
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
         }
@@ -408,7 +409,7 @@ private struct SessionFacts: View {
         .padding(.top, 4)
     }
 
-    private func fact<V: View>(_ symbol: String, _ title: String, @ViewBuilder value: () -> V) -> some View {
+    private func fact<V: View>(_ symbol: String, _ title: LocalizedStringKey, @ViewBuilder value: () -> V) -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
             Text(title).foregroundStyle(.secondary)

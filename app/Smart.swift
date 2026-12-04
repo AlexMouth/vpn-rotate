@@ -173,27 +173,28 @@ extension Model {
         if let next = nextChange, next.timeIntervalSince(now) < 180 { return }
         slowCheck = now
         checkingSlow = true
-        let id = currentID, name = currentName ?? "Serveur", server = connectedServer
+        let id = currentID, name = currentName ?? String(localized: "Serveur"), server = connectedServer
         Task { @MainActor in
             defer { self.checkingSlow = false }
             if let seconds = await SpeedProbe.quickCheck(), seconds < SmartRotation.suspectSeconds { return }
             // Contrôle suspect : une vraie mesure courte confirme avant de changer
             guard self.lastChange == last, self.currentID == id, self.rotationIdle else { return }
-            let mbps = await SpeedProbe.measure(seconds: 4, maxBytes: 5_000_000)
+            let sample = await SpeedProbe.measure(seconds: 4, maxBytes: 5_000_000)
+            let mbps = sample?.mbps
             guard self.lastChange == last, self.currentID == id, self.rotationIdle else { return }
-            if let mbps, let server { self.record(mbps, for: server) }
+            if let sample, let server { self.record(sample, for: server) }
             if let mbps, mbps >= SmartRotation.slowMbps { return }
             self.slowSession = last
             let hourAgo = Date().addingTimeInterval(-3600)
             self.slowSwitches = self.slowSwitches.filter { $0 > hourAgo }
-            let speed = mbps.map { SpeedResult.text($0) } ?? "aucune réponse"
+            let speed = mbps.map { SpeedResult.text($0) } ?? String(localized: "aucune réponse")
             guard self.slowSwitches.count < SmartRotation.maxSwitchesPerHour else {
                 if self.slowSwitches.count == SmartRotation.maxSwitchesPerHour {
-                    self.log(.pause, "Plusieurs serveurs lents en une heure : sans doute la connexion Internet. Changements automatiques en pause pendant une heure.")
+                    self.log(.pause, String(localized: "Plusieurs serveurs lents en une heure : sans doute la connexion Internet. Changements automatiques en pause pendant une heure."))
                 }
                 if self.slowSwitches.count == SmartRotation.maxSwitchesPerHour, self.notifier.alerts {
-                    self.notifier.post("Connexion lente",
-                                       "Plusieurs serveurs ont été lents en une heure : c'est sans doute la connexion Internet. Plus de changement automatique pendant une heure.",
+                    self.notifier.post(String(localized: "Connexion lente"),
+                                       String(localized: "Plusieurs serveurs ont été lents en une heure : c'est sans doute la connexion Internet. Plus de changement automatique pendant une heure."),
                                        id: "slow")
                 }
                 // Une seule alerte par heure
@@ -203,9 +204,9 @@ extension Model {
             self.slowSwitches.append(Date())
             let next = SmartRotation.preferFast ? self.weightedNext() : nil
             self.changeNow(next)
-            self.log(.slow, "\(name) à \(speed) → \(next.flatMap(self.serverName) ?? "serveur suivant")")
+            self.log(.slow, "\(name) à \(speed) → \(next.flatMap(self.serverName) ?? String(localized: "serveur suivant"))")
             if self.notifier.alerts {
-                self.notifier.post("Serveur trop lent", "\(name) : \(speed). Passage au serveur suivant.", id: "slow")
+                self.notifier.post(String(localized: "Serveur trop lent"), String(localized: "\(name) : \(speed). Passage au serveur suivant."), id: "slow")
             }
         }
     }

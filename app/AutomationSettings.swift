@@ -16,7 +16,7 @@ struct ScheduleCard: View {
             Toggle(isOn: $on) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rythme différent sur une plage horaire")
-                    Text(on ? summary : "Désactivé : la même fréquence toute la journée.")
+                    Text(on ? summary : String(localized: "Désactivé : la même fréquence toute la journée."))
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -61,8 +61,8 @@ struct ScheduleCard: View {
     }
 
     private var summary: String {
-        let rhythm = minutes == 0 ? "aucun changement de serveur" : "un changement toutes les \(minutes / 60) h"
-        return "De \(start) h à \(end) h : \(rhythm). Le reste du temps : toutes les \(model.library.minutes) min."
+        let rhythm = minutes == 0 ? String(localized: "aucun changement de serveur") : String(localized: "un changement toutes les \(minutes / 60) h")
+        return String(localized: "De \(start) h à \(end) h : \(rhythm). Le reste du temps : toutes les \(model.library.minutes) min.")
     }
 
     private func hourPicker(_ value: Binding<Int>) -> some View {
@@ -203,7 +203,7 @@ struct LeakCard: View {
             if let report = model.leakReport {
                 Divider()
                 Label(report.problems == 0 ? "Aucune fuite détectée."
-                      : "\(report.problems) problème\(report.problems > 1 ? "s" : "") détecté\(report.problems > 1 ? "s" : "").",
+                      : report.problems == 1 ? "1 problème détecté." : "\(report.problems) problèmes détectés.",
                       systemImage: report.problems == 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(report.problems == 0 ? .green : .orange)
@@ -234,14 +234,14 @@ struct LeakCard: View {
 struct ShortcutsCard: View {
     @StateObject private var copied = Box<String?>(nil)
     private let examples: [(String, String)] = [
-        ("Changer de serveur", "change server"),
-        ("Démarrer le VPN", "start vpn"),
-        ("Arrêter le VPN", "stop vpn"),
-        ("Pause de 15 minutes", "pause vpn for 15"),
-        ("État du VPN", "vpn status"),
-        ("Vérifier les fuites", "check leaks"),
-        ("Se connecter en Suisse", "connect to country \"Suisse\""),
-        ("Mesurer le débit", "test speed"),
+        (String(localized: "Changer de serveur"), "change server"),
+        (String(localized: "Démarrer le VPN"), "start vpn"),
+        (String(localized: "Arrêter le VPN"), "stop vpn"),
+        (String(localized: "Pause de 15 minutes"), "pause vpn for 15"),
+        (String(localized: "État du VPN"), "vpn status"),
+        (String(localized: "Vérifier les fuites"), "check leaks"),
+        (String(localized: "Se connecter en Suisse"), "connect to country \"Suisse\""),
+        (String(localized: "Mesurer le débit"), "test speed"),
     ]
 
     var body: some View {

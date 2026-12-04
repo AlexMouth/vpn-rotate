@@ -81,8 +81,8 @@ enum History {
     static func csv(_ list: [HistoryEntry], names: [String: String], timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        var lines = ["Date;Heure;Détail;Décalage;Serveur;Temps (s);Reçu (octets);Envoyé (octets)"]
-        let rows = list.map { (entry: $0, name: names[$0.server] ?? "Serveur retiré") }
+        var lines = [String(localized: "Date;Heure;Détail;Décalage;Serveur;Temps (s);Reçu (octets);Envoyé (octets)")]
+        let rows = list.map { (entry: $0, name: names[$0.server] ?? String(localized: "Serveur retiré")) }
             .sorted { $0.entry.hour != $1.entry.hour ? $0.entry.hour < $1.entry.hour : $0.name < $1.name }
         for (entry, name) in rows {
             let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: entry.hour)

@@ -96,8 +96,8 @@ extension Model {
                 guard !busy else { return }
                 appPause = nil
                 changeNow()
-                log(.app, "VPN repris : \(ours) est fermée.")
-                if notifier.alerts { notifier.post("VPN repris", "\(ours) est fermée.", id: "apps") }
+                log(.app, String(localized: "VPN repris : \(ours) est fermée."))
+                if notifier.alerts { notifier.post(String(localized: "VPN repris"), String(localized: "\(ours) est fermée."), id: "apps") }
             } else if paused.end.timeIntervalSince(now) < 300 {
                 renewAppPause()
             }
@@ -109,9 +109,9 @@ extension Model {
               speedTask == nil else { return }
         appPause = name
         pause(minutes: 15)
-        log(.app, "VPN en pause : \(name) est ouverte.")
+        log(.app, String(localized: "VPN en pause : \(name) est ouverte."))
         if notifier.alerts {
-            notifier.post("VPN en pause", "\(name) est ouverte : le VPN reprendra à sa fermeture.", id: "apps")
+            notifier.post(String(localized: "VPN en pause"), String(localized: "\(name) est ouverte : le VPN reprendra à sa fermeture."), id: "apps")
         }
     }
 
@@ -144,7 +144,8 @@ extension Model {
             if let last = lastChange, last > start { return }
             changeNow()
             let hours = Int(slept / 3600)
-            log(.wake, "Nouveau serveur au réveil, après " + (hours >= 1 ? "\(hours) h" : "\(Int(slept / 60)) min") + " de veille.")
+            log(.wake, hours >= 1 ? String(localized: "Nouveau serveur au réveil, après \(hours) h de veille.")
+                : String(localized: "Nouveau serveur au réveil, après \(Int(slept / 60)) min de veille."))
         }
     }
 }

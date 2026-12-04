@@ -29,12 +29,13 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Ne pas déranger (dans les réglages, activé par défaut) : le changement de serveur attend la fin d'un appel (micro ou caméra utilisés par Zoom, Teams, FaceTime, Meet…, au plus 3 heures) ou d'un gros téléchargement (plus de 1,5 Mo/s pendant 30 secondes, au plus 30 minutes). Rien n'est écouté : l'application voit seulement si le micro ou la caméra sont allumés. Si l'application est quittée, le changement se fait quelques minutes plus tard
 - Apps choisies (dans les réglages) : la rotation attend la fermeture de certaines apps (au plus 12 heures), ou le VPN se met en pause tant qu'une app est ouverte (banque, impôts…) et reprend à sa fermeture, avec une notification
 - Nouveau serveur au réveil du Mac (activé par défaut) : après une veille d'au moins 1 heure (30 min à 8 h, au choix), l'application passe au serveur suivant dès que le réseau revient. Seulement en rotation
-- Courbe du débit dans le temps (carte Débit) : chaque mesure est gardée 120 jours, avec la moyenne et la tendance (en hausse, en baisse ou stable) pour chaque serveur
+- Courbe du débit et du temps de réponse dans le temps (carte Débit) : chaque mesure est gardée 120 jours, avec la moyenne et la tendance (mieux, moins bien ou stable) pour chaque serveur
 - Résumé de la semaine (dans les notifications, activé par défaut) : le dimanche soir, données passées par le VPN, serveur le plus rapide et actions automatiques
 - Moins d'activité au repos : relevés espacés à 60 secondes en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'est active
 - Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages (horaires, réseaux Wi-Fi, débit, ne pas déranger…) dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr
 - Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
 - Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic
+- En français ou en anglais : l'application suit la langue du Mac
 - Réglages et journal
 
 ## Télécharger

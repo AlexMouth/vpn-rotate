@@ -367,7 +367,7 @@ struct CircuitCard: View {
                         .foregroundStyle(.white)
                         .frame(minWidth: 20, minHeight: 20)
                         .background(color, in: Capsule())
-                    Text((["Vous"] + countries).joined(separator: " → "))
+                    Text(([String(localized: "Vous")] + countries).joined(separator: " → "))
                         .font(.callout.weight(.semibold))
                 }
                 Text(visit.name).font(.caption).lineLimit(1).truncationMode(.middle)

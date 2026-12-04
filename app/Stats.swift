@@ -43,6 +43,8 @@ private extension View {
 enum Period: String, CaseIterable, Identifiable {
     case hour = "Heure", day = "Jour", week = "Semaine", month = "Mois", year = "Année"
     var id: Self { self }
+    /// Nom affiché, traduit
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
 
     var component: Calendar.Component {
         switch self {
@@ -76,21 +78,21 @@ enum Period: String, CaseIterable, Identifiable {
 
     var span: String {
         switch self {
-        case .hour: "24 heures"
-        case .day: "30 jours"
-        case .week: "12 semaines"
-        case .month: "12 mois"
-        case .year: "5 ans"
+        case .hour: String(localized: "24 heures")
+        case .day: String(localized: "30 jours")
+        case .week: String(localized: "12 semaines")
+        case .month: String(localized: "12 mois")
+        case .year: String(localized: "5 ans")
         }
     }
 
     var unit: String {
         switch self {
-        case .hour: "heure"
-        case .day: "jour"
-        case .week: "semaine"
-        case .month: "mois"
-        case .year: "année"
+        case .hour: String(localized: "heure")
+        case .day: String(localized: "jour")
+        case .week: String(localized: "semaine")
+        case .month: String(localized: "mois", comment: "unité de période")
+        case .year: String(localized: "année")
         }
     }
 
@@ -109,7 +111,7 @@ enum Period: String, CaseIterable, Identifiable {
         switch self {
         case .hour: return date.formatted(style.weekday(.abbreviated).day().month(.abbreviated).hour())
         case .day: return date.formatted(style.weekday(.wide).day().month(.wide))
-        case .week: return "Semaine du " + date.formatted(style.day().month(.wide))
+        case .week: return String(localized: "Semaine du \(date.formatted(style.day().month(.wide)))")
         case .month: return date.formatted(style.month(.wide).year())
         case .year: return date.formatted(style.year())
         }
@@ -202,6 +204,8 @@ private struct Scale {
 enum Measure: String, CaseIterable, Identifiable {
     case total = "Total", received = "Réception", sent = "Envoi", time = "Temps"
     var id: Self { self }
+    /// Nom affiché, traduit
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
 
     func value(_ usage: Usage) -> Double {
         switch self {
@@ -217,12 +221,14 @@ enum Measure: String, CaseIterable, Identifiable {
 enum Coverage: String, CaseIterable, Identifiable {
     case all = "Tout", vpn = "VPN", offline = "Hors VPN"
     var id: Self { self }
+    /// Nom affiché, traduit
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
 
     var timeTitle: String {
         switch self {
-        case .all: "Temps mesuré"
-        case .vpn: "Temps connecté"
-        case .offline: "Temps hors VPN"
+        case .all: String(localized: "Temps mesuré")
+        case .vpn: String(localized: "Temps connecté")
+        case .offline: String(localized: "Temps hors VPN")
         }
     }
 }
@@ -282,7 +288,7 @@ struct StatsPage: View {
                         Button("Exporter en CSV…", systemImage: "square.and.arrow.up", action: export)
                             .fixedSize()
                             .disabled(entries.isEmpty)
-                            .help("Enregistrer tout l'historique affiché par « \(coverage.value.rawValue) » dans un tableau")
+                            .help("Enregistrer tout l'historique affiché par « \(coverage.value.label) » dans un tableau")
                     }
                 }
                 .padding(18)
@@ -299,7 +305,7 @@ struct StatsPage: View {
                 coverage.value = $0
                 selection.value = nil
             })) {
-                ForEach(Coverage.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(Coverage.allCases) { Text($0.label).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
@@ -309,7 +315,7 @@ struct StatsPage: View {
                 offset.value = 0
                 selection.value = nil
             })) {
-                ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(Period.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -362,33 +368,33 @@ struct StatsPage: View {
         let count = Int64(max(1, used.count))
         let servers = report.servers.keys.filter { $0 != offlineID }.count
         let connected = report.total.seconds - (report.servers[offlineID]?.seconds ?? 0)
-        let serverText = "\(servers) serveur\(servers > 1 ? "s" : "")"
+        let serverText = servers > 1 ? String(localized: "\(servers) serveurs") : String(localized: "\(servers) serveur")
         let timeDetail = switch coverage.value {
-        case .all: "dont \(duration(connected)) sur VPN"
+        case .all: String(localized: "dont \(duration(connected)) sur VPN")
         case .vpn: serverText
-        case .offline: "Application ouverte"
+        case .offline: String(localized: "Application ouverte")
         }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
             tile("Réception", "arrow.down", dataSize(report.total.received),
-                 "Moyenne \(dataSize(report.total.received / count)) par \(period.value.unit)", receivedColor)
+                 String(localized: "Moyenne \(dataSize(report.total.received / count)) par \(period.value.unit)"), receivedColor)
             tile("Envoi", "arrow.up", dataSize(report.total.sent),
-                 "Moyenne \(dataSize(report.total.sent / count)) par \(period.value.unit)", sentColor)
-            tile("Total", "arrow.up.arrow.down", dataSize(report.total.bytes), "Réception + envoi")
+                 String(localized: "Moyenne \(dataSize(report.total.sent / count)) par \(period.value.unit)"), sentColor)
+            tile("Total", "arrow.up.arrow.down", dataSize(report.total.bytes), String(localized: "Réception + envoi"))
             peakTile(used, "Record de réception", \.received, receivedColor)
             peakTile(used, "Record d'envoi", \.sent, sentColor)
-            tile(coverage.value.timeTitle, "clock", duration(report.total.seconds), timeDetail, timeColor)
+            tile(LocalizedStringKey(coverage.value.timeTitle), "clock", duration(report.total.seconds), timeDetail, timeColor)
         }
     }
 
-    private func peakTile(_ used: [Bucket], _ title: String, _ amount: KeyPath<Usage, Int64>,
+    private func peakTile(_ used: [Bucket], _ title: LocalizedStringKey, _ amount: KeyPath<Usage, Int64>,
                           _ color: Color) -> some View {
         let peak = used.max { $0.usage[keyPath: amount] < $1.usage[keyPath: amount] }
         let value = peak?.usage[keyPath: amount] ?? 0
         return tile(title, "arrow.up.to.line", dataSize(value),
-                    value > 0 ? peak.map { period.value.title($0.start) } ?? "" : "Aucune activité", color)
+                    value > 0 ? peak.map { period.value.title($0.start) } ?? "" : String(localized: "Aucune activité"), color)
     }
 
-    private func tile(_ title: String, _ symbol: String, _ value: String, _ detail: String,
+    private func tile(_ title: LocalizedStringKey, _ symbol: String, _ value: String, _ detail: String,
                       _ color: Color = .secondary) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
@@ -407,13 +413,13 @@ struct StatsPage: View {
     // MARK: Graphiques
 
     /// Un graphique par sens, chacun à son échelle : l'envoi reste lisible
-    private func dataChart(_ report: Report, _ title: String, _ color: Color,
+    private func dataChart(_ report: Report, _ title: LocalizedStringKey, _ color: Color,
                            _ amount: KeyPath<Usage, Int64>) -> some View {
         let scale = Scale(data: Double(report.buckets.map { $0.usage[keyPath: amount] }.max() ?? 0))
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
-                Text("\(title) par \(period.value.unit)").font(.headline)
+                (Text(title) + Text(" par \(period.value.unit)")).font(.headline)
                 Spacer()
                 Text(dataSize(report.total[keyPath: amount]))
                     .font(.callout.weight(.semibold)).monospacedDigit()
@@ -429,7 +435,7 @@ struct StatsPage: View {
                             .cornerRadius(3)
                             .opacity(dimming(bucket))
                             .accessibilityLabel(period.value.title(bucket.start))
-                            .accessibilityValue("\(title) \(dataSize(bytes))")
+                            .accessibilityValue(Text(title) + Text(verbatim: " " + dataSize(bytes)))
                     }
                 }
                 if let bucket = selected(report) {
@@ -465,7 +471,7 @@ struct StatsPage: View {
                 if let bucket = selected(report) {
                     marker(bucket) {
                         tooltipLine(duration(bucket.usage.seconds),
-                                    coverage.value == .vpn ? "Connecté"
+                                    coverage.value == .vpn ? LocalizedStringKey("Connecté")
                                         : coverage.value == .offline ? "Hors VPN" : "Mesuré", timeColor)
                     }
                 }
@@ -519,7 +525,7 @@ struct StatsPage: View {
             }
     }
 
-    private func tooltipLine(_ value: String, _ name: String, _ color: Color) -> some View {
+    private func tooltipLine(_ value: String, _ name: LocalizedStringKey, _ color: Color) -> some View {
         HStack(spacing: 6) {
             Capsule().fill(color).frame(width: 12, height: 3)
             Text(value).font(.callout.weight(.semibold)).monospacedDigit()
@@ -536,9 +542,9 @@ struct StatsPage: View {
     }
 
     private var serverNames: [String: String] {
-        var names = Dictionary(model.stats.map { ($0.id, $0.name + " (retiré)") }, uniquingKeysWith: { first, _ in first })
+        var names = Dictionary(model.stats.map { ($0.id, String(localized: "\($0.name) (retiré)")) }, uniquingKeysWith: { first, _ in first })
         for server in model.library.servers { names[server.id.uuidString] = server.name }
-        names[offlineID] = "Hors VPN"
+        names[offlineID] = String(localized: "Hors VPN")
         return names
     }
 
@@ -553,7 +559,7 @@ struct StatsPage: View {
         let names = serverNames
         // Les serveurs de la liste apparaissent même sans activité
         let ids = Set(source.keys).union(model.library.servers.map(\.id.uuidString))
-        return ids.map { ServerRow(id: $0, name: names[$0] ?? "Serveur retiré", usage: source[$0] ?? Usage()) }
+        return ids.map { ServerRow(id: $0, name: names[$0] ?? String(localized: "Serveur retiré"), usage: source[$0] ?? Usage()) }
             .sorted {
                 let first = measure.value.value($0.usage)
                 let second = measure.value.value($1.usage)
@@ -580,7 +586,7 @@ struct StatsPage: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Picker("Classer par", selection: $measure.value) {
-                    ForEach(Measure.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(Measure.allCases) { Text($0.label).tag($0) }
                 }
                 .fixedSize()
             }
@@ -607,7 +613,7 @@ struct StatsPage: View {
         .statCard()
     }
 
-    private func columnTitle(_ name: String, _ color: Color) -> some View {
+    private func columnTitle(_ name: LocalizedStringKey, _ color: Color) -> some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
             Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -628,10 +634,10 @@ struct StatsPage: View {
                         bar(Double(row.usage.sent) / largest, sentColor)
                     }
                 }
-                Text("\(dataSize(row.usage.bytes)) au total · "
+                Text(String(localized: "\(dataSize(row.usage.bytes)) au total · ")
                      + percent.formatted(.percent.precision(.fractionLength(0)).locale(french))
-                     + (measure.value == .time ? " du temps" : measure.value == .total ? " des données"
-                        : measure.value == .received ? " de la réception" : " de l'envoi"))
+                     + (measure.value == .time ? String(localized: " du temps") : measure.value == .total ? String(localized: " des données")
+                        : measure.value == .received ? String(localized: " de la réception") : String(localized: " de l'envoi")))
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
             columns(row.usage, emphasized: false)
@@ -672,7 +678,7 @@ struct StatsPage: View {
             } else {
                 Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 7) {
                     GridRow {
-                        Text(period.value.rawValue).gridColumnAlignment(.leading)
+                        Text(period.value.label).gridColumnAlignment(.leading)
                         Text("Réception")
                         Text("Envoi")
                         Text("Total")
@@ -714,7 +720,7 @@ struct StatsPage: View {
                 do {
                     try Data(History.csv(entries, names: serverNames).utf8).write(to: url, options: .atomic)
                 } catch {
-                    model.message = "Export impossible : \(error.localizedDescription)"
+                    model.message = String(localized: "Export impossible : \(error.localizedDescription)")
                 }
             }
         }
@@ -722,12 +728,12 @@ struct StatsPage: View {
 
     private func footer(since earliest: Date?, hourly: Date?) -> String {
         let style = Date.FormatStyle(locale: french).day().month(.wide).year()
-        var since = earliest.map { "Détail par période depuis le " + $0.formatted(style) + ". " } ?? ""
+        var since = earliest.map { String(localized: "Détail par période depuis le \($0.formatted(style)). ") } ?? ""
         if let hourly {
-            since += "Heure par heure depuis le " + hourly.formatted(style) + ", total par jour avant. "
+            since += String(localized: "Heure par heure depuis le \(hourly.formatted(style)), total par jour avant. ")
         }
-        let vpn = "VPN : actualisé chaque minute tant que le VPN tourne, même quand l'application est fermée."
-        let outside = "Hors VPN : compté seulement quand l'application est ouverte, réseau local compris."
+        let vpn = String(localized: "VPN : actualisé chaque minute tant que le VPN tourne, même quand l'application est fermée.")
+        let outside = String(localized: "Hors VPN : compté seulement quand l'application est ouverte, réseau local compris.")
         switch coverage.value {
         case .all: return since + vpn + " " + outside
         case .vpn: return since + vpn

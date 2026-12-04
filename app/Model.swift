@@ -455,7 +455,7 @@ final class Model: ObservableObject {
     var pending: Bool { installed && applied?.service != library.service }
     /// Assez de serveurs choisis pour le mode demandé
     var canStart: Bool { library.selected.count >= (library.single ? 1 : 2) }
-    var startHint: String { library.single ? "Choisissez un serveur" : "Cochez au moins 2 serveurs" }
+    var startHint: String { library.single ? String(localized: "Choisissez un serveur") : String(localized: "Cochez au moins 2 serveurs") }
     /// Le service installé reste sur un seul serveur, même si un autre mode attend d'être appliqué
     var singleRunning: Bool { installed && interval == 0 }
 
@@ -513,7 +513,7 @@ final class Model: ObservableObject {
                 rejected.append(url.lastPathComponent)
             }
         }
-        message = rejected.isEmpty ? nil : "Fichiers refusés : \(rejected.joined(separator: ", "))"
+        message = rejected.isEmpty ? nil : String(localized: "Fichiers refusés : \(rejected.joined(separator: ", "))")
     }
 
     /// Fichier WireGuard acceptable : sans commande à lancer, car le service tourne en administrateur
@@ -589,7 +589,7 @@ final class Model: ObservableObject {
         decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: url),
               let backup = try? decoder.decode(Backup.self, from: data), backup.format == 1 else {
-            message = "Ce fichier n'est pas une sauvegarde de VPN Rotate."
+            message = String(localized: "Ce fichier n'est pas une sauvegarde de VPN Rotate.")
             return nil
         }
         var restored = backup.library
@@ -611,7 +611,7 @@ final class Model: ObservableObject {
             try? FileManager.default.removeItem(at: target)
             guard FileManager.default.createFile(atPath: target.path, contents: Data(backup.configs[server.id.uuidString]!.utf8),
                                                  attributes: [.posixPermissions: 0o600]) else {
-                message = "Restauration impossible : le fichier de \(server.name) n'a pas pu être écrit."
+                message = String(localized: "Restauration impossible : le fichier de \(server.name) n'a pas pu être écrit.")
                 return nil
             }
         }
@@ -646,9 +646,10 @@ final class Model: ObservableObject {
         message = nil
 
         let count = restored.servers.count
-        var summary = "Sauvegarde du \(backup.date.formatted(date: .abbreviated, time: .shortened)) restaurée : "
-            + (count == 1 ? "1 serveur" : "\(count) serveurs") + "."
-        if skipped > 0 { summary += " \(skipped) ignoré\(skipped > 1 ? "s" : "") (fichier absent ou refusé)." }
+        let savedAt = backup.date.formatted(date: .abbreviated, time: .shortened)
+        var summary = count == 1 ? String(localized: "Sauvegarde du \(savedAt) restaurée : 1 serveur.")
+            : String(localized: "Sauvegarde du \(savedAt) restaurée : \(count) serveurs.")
+        if skipped > 0 { summary += " " + (skipped == 1 ? String(localized: "1 ignoré (fichier absent ou refusé).") : String(localized: "\(skipped) ignorés (fichier absent ou refusé).")) }
         return summary
     }
 
@@ -676,17 +677,17 @@ final class Model: ObservableObject {
         guard !busy, !measuring, !library.servers.isEmpty else { return }
         refresh()
         guard !installed, tunnelInterface == nil else {
-            message = "Arrêtez d'abord le VPN : les temps de réponse se mesurent sans lui, sinon ils seraient faussés."
+            message = String(localized: "Arrêtez d'abord le VPN : les temps de réponse se mesurent sans lui, sinon ils seraient faussés.")
             return
         }
         let cards: PingCards
         do {
             cards = try PingCards.current()
         } catch PingCards.Failure.otherVPN {
-            message = "Un autre VPN est actif : coupez-le pour mesurer les temps de réponse."
+            message = String(localized: "Un autre VPN est actif : coupez-le pour mesurer les temps de réponse.")
             return
         } catch {
-            message = "Pas de connexion réseau : les temps de réponse ne peuvent pas être mesurés."
+            message = String(localized: "Pas de connexion réseau : les temps de réponse ne peuvent pas être mesurés.")
             return
         }
 
@@ -709,11 +710,11 @@ final class Model: ObservableObject {
                     self.refresh()
                     guard !self.installed, self.tunnelInterface == nil,
                           (try? PingCards.current()) == cards else {
-                        self.message = "La connexion a changé pendant la mesure : recommencez."
+                        self.message = String(localized: "La connexion a changé pendant la mesure : recommencez.")
                         return
                     }
                     guard result.values.contains(where: { $0 != .unreachable }) else {
-                        self.message = "Aucun serveur n'a pu être mesuré : vérifiez la connexion Internet."
+                        self.message = String(localized: "Aucun serveur n'a pu être mesuré : vérifiez la connexion Internet.")
                         return
                     }
                     // Un serveur a pu être retiré entre-temps
@@ -740,7 +741,7 @@ final class Model: ObservableObject {
     func apply() {
         let selected = library.selected
         guard canStart, selected.count <= 99 else {
-            message = canStart ? "99 serveurs au maximum dans la rotation." : startHint + "."
+            message = canStart ? String(localized: "99 serveurs au maximum dans la rotation.") : startHint + "."
             return
         }
         let stage = folder.appendingPathComponent("stage")
@@ -761,7 +762,7 @@ final class Model: ObservableObject {
             try names.write(to: stage.appendingPathComponent("names.tsv"), atomically: true, encoding: .utf8)
             try ids.write(to: stage.appendingPathComponent("ids.tsv"), atomically: true, encoding: .utf8)
         } catch {
-            message = "Préparation impossible : \(error.localizedDescription)"
+            message = String(localized: "Préparation impossible : \(error.localizedDescription)")
             return
         }
         let snapshot = library
@@ -857,7 +858,7 @@ final class Model: ObservableObject {
         process.waitUntilExit()
         if process.terminationStatus == 0 { return nil }
         let text = String(decoding: data, as: UTF8.self)
-        return text.contains("-128") ? "Action annulée." : String(text.suffix(300))
+        return text.contains("-128") ? String(localized: "Action annulée.") : String(text.suffix(300))
     }
 
     /// Seule étape qui demande le mot de passe administrateur
@@ -872,7 +873,7 @@ final class Model: ObservableObject {
             "-e", "repeat with a in argv",
             "-e", "set cmd to cmd & \" \" & quoted form of (a as text)",
             "-e", "end repeat",
-            "-e", "do shell script cmd with prompt \"Installation de VPN Rotate. Le mot de passe ne sera plus demandé pour ses actions.\" with administrator privileges",
+            "-e", "do shell script cmd with prompt \"" + String(localized: "Installation de VPN Rotate. Le mot de passe ne sera plus demandé pour ses actions.") + "\" with administrator privileges",
             "-e", "end run",
             script, String(getuid())
         ])
@@ -1048,12 +1049,12 @@ final class Model: ObservableObject {
             let announced = recoveredAt.map { Date().timeIntervalSince($0) < 120 } ?? false
             recoveredAt = nil
             if failed || unanswered || downNotified {
-                if alerts { notifier.post("VPN rétabli", "Connecté à \(name).", id: "state") }
+                if alerts { notifier.post(String(localized: "VPN rétabli"), String(localized: "Connecté à \(name)."), id: "state") }
             } else if announced {
                 // « VPN rétabli » vient de partir pour cette connexion : ne pas le remplacer
             } else if notifier.changes, !NSApp.isActive {
                 // Serveur unique : c'est souvent le même après une reconnexion
-                notifier.post(interval > 0 ? "Nouveau serveur" : "VPN connecté", name, id: "state")
+                notifier.post(interval > 0 ? String(localized: "Nouveau serveur") : String(localized: "VPN connecté"), name, id: "state")
             }
             failed = false
             unanswered = false
@@ -1063,7 +1064,7 @@ final class Model: ObservableObject {
             let name = String(line.dropFirst("serveur injoignable : ".count))
             // Serveur unique : l'échec qui suit suffit
             if alerts, interval > 0 {
-                notifier.post("Serveur injoignable", "\(name) ne répond pas : passage au serveur suivant.",
+                notifier.post(String(localized: "Serveur injoignable"), String(localized: "\(name) ne répond pas : passage au serveur suivant."),
                               id: "unreachable-\(name)")
             }
         } else if line.hasPrefix("ÉCHEC : aucun serveur joignable") {
@@ -1072,10 +1073,10 @@ final class Model: ObservableObject {
             let repeated = single && failed
             failed = true
             if alerts, !repeated {
-                notifier.post(single ? "Serveur injoignable" : "Aucun serveur joignable",
+                notifier.post(single ? String(localized: "Serveur injoignable") : String(localized: "Aucun serveur joignable"),
                               (line.contains("trafic bloqué")
-                                  ? "Internet est bloqué pour protéger votre adresse. Vérifiez votre connexion ou arrêtez le VPN."
-                                  : "Le VPN est coupé : votre vraie adresse est visible.")
+                                  ? String(localized: "Internet est bloqué pour protéger votre adresse. Vérifiez votre connexion ou arrêtez le VPN.")
+                                  : String(localized: "Le VPN est coupé : votre vraie adresse est visible."))
                                   + (single ? " Nouvel essai chaque minute." : ""),
                               id: "state", sound: true)
             }
@@ -1087,15 +1088,14 @@ final class Model: ObservableObject {
             failed = false
             unanswered = true
             if alerts {
-                notifier.post("Aucun serveur ne répond",
-                              "Le tunnel reste en place et le VPN reprendra dès que possible. "
-                                  + "Vérifiez votre connexion Internet.",
+                notifier.post(String(localized: "Aucun serveur ne répond"),
+                              String(localized: "Le tunnel reste en place et le VPN reprendra dès que possible. Vérifiez votre connexion Internet."),
                               id: "state", sound: true)
             }
         } else if line.hasPrefix("ÉCHEC : ") {
             let detail = String(line.dropFirst("ÉCHEC : ".count))
             if alerts {
-                notifier.post("Problème détecté", detail.prefix(1).uppercased() + detail.dropFirst(),
+                notifier.post(String(localized: "Problème détecté"), detail.prefix(1).uppercased() + detail.dropFirst(),
                               id: "failure-\(detail)", sound: true)
             }
         } else if line == "VPN arrêté" {
@@ -1122,7 +1122,7 @@ final class Model: ObservableObject {
             if downNotified {
                 recoveredAt = Date()
                 if notifier.alerts {
-                    notifier.post("VPN rétabli", "Connecté à \(currentName ?? "un serveur").", id: "state")
+                    notifier.post(String(localized: "VPN rétabli"), String(localized: "Connecté à \(currentName ?? String(localized: "un serveur"))."), id: "state")
                 }
             }
             downSince = nil
@@ -1140,15 +1140,15 @@ final class Model: ObservableObject {
         guard notifier.alerts else { return }
         if paused != nil {
             // Le blocage hors VPN n'est remis qu'au début de la reprise
-            notifier.post("VPN toujours en pause",
-                          "Le VPN n'a pas encore repris : votre vraie adresse est visible.",
+            notifier.post(String(localized: "VPN toujours en pause"),
+                          String(localized: "Le VPN n'a pas encore repris : votre vraie adresse est visible."),
                           id: "state", sound: true)
             return
         }
-        notifier.post("VPN coupé",
+        notifier.post(String(localized: "VPN coupé"),
                       applied?.killSwitch ?? true
-                          ? "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion."
-                          : "Le tunnel est tombé : votre vraie adresse est visible jusqu'à la reconnexion.",
+                          ? String(localized: "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion.")
+                          : String(localized: "Le tunnel est tombé : votre vraie adresse est visible jusqu'à la reconnexion."),
                       id: "state", sound: true)
     }
 
@@ -1381,8 +1381,8 @@ final class Model: ObservableObject {
             same = true
             if notifier.alerts {
                 let name = activeNames[server] ?? server, before = activeNames[last.server] ?? last.server
-                notifier.post("Adresse IP inchangée",
-                              "\(name) sort avec la même adresse que \(before) (\(address)).", id: "same-ip")
+                notifier.post(String(localized: "Adresse IP inchangée"),
+                              String(localized: "\(name) sort avec la même adresse que \(before) (\(address))."), id: "same-ip")
             }
         }
         assign(\.sameIP, same)

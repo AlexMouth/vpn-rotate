@@ -80,15 +80,15 @@ final class Updater: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: break
-        case 404: throw UpdateError("aucune version publique trouvée sur GitHub")
-        default: throw UpdateError("GitHub ne répond pas")
+        case 404: throw UpdateError(String(localized: "aucune version publique trouvée sur GitHub"))
+        default: throw UpdateError(String(localized: "GitHub ne répond pas"))
         }
 
         struct Asset: Decodable { let name: String; let browser_download_url: URL }
         struct Payload: Decodable { let tag_name: String; let body: String?; let html_url: URL; let assets: [Asset] }
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         guard let asset = payload.assets.first(where: { $0.name == assetName }) else {
-            throw UpdateError("La dernière version ne contient pas \(assetName)")
+            throw UpdateError(String(localized: "La dernière version ne contient pas \(assetName)"))
         }
         let version = payload.tag_name.hasPrefix("v") ? String(payload.tag_name.dropFirst()) : payload.tag_name
         return Release(version: version, notes: payload.body ?? "", page: payload.html_url,
@@ -113,26 +113,25 @@ final class Updater: ObservableObject {
         guard !busy else { return }
         let folder = app.deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: folder.path) else {
-            phase = .failed("Impossible de remplacer l'application dans « \(folder.lastPathComponent) ». "
-                            + "Téléchargez la nouvelle version depuis GitHub.")
+            phase = .failed(String(localized: "Impossible de remplacer l'application dans « \(folder.lastPathComponent) ». Téléchargez la nouvelle version depuis GitHub."))
             return
         }
         do {
-            phase = .installing(release, "Téléchargement…")
+            phase = .installing(release, String(localized: "Téléchargement…"))
             let (zip, response) = try await URLSession.shared.download(from: release.download)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("Téléchargement refusé") }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError(String(localized: "Téléchargement refusé")) }
 
-            phase = .installing(release, "Vérification…")
+            phase = .installing(release, String(localized: "Vérification…"))
             let app = self.app, expectedID = Bundle(url: app)?.bundleIdentifier ?? Bundle.main.bundleIdentifier ?? ""
             try await Task.detached {
                 let fresh = try Self.unpack(zip, near: app, expectedID: expectedID, version: release.version)
                 try Self.replace(app, with: fresh)
             }.value
 
-            phase = .installing(release, "Redémarrage…")
+            phase = .installing(release, String(localized: "Redémarrage…"))
             relaunch()
         } catch {
-            phase = .failed("Mise à jour impossible : \(error.localizedDescription)")
+            phase = .failed(String(localized: "Mise à jour impossible : \(error.localizedDescription)"))
         }
     }
 
@@ -143,15 +142,15 @@ final class Updater: ObservableObject {
         let work = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         var verified = false
         defer { if !verified { try? fm.removeItem(at: work) } }
-        try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], "Archive illisible")
+        try run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], String(localized: "Archive illisible"))
         guard let fresh = try fm.contentsOfDirectory(at: work, includingPropertiesForKeys: nil)
-            .first(where: { $0.pathExtension == "app" }) else { throw UpdateError("Aucune application dans l'archive") }
+            .first(where: { $0.pathExtension == "app" }) else { throw UpdateError(String(localized: "Aucune application dans l'archive")) }
         let bundle = Bundle(url: fresh)
-        guard bundle?.bundleIdentifier == expectedID else { throw UpdateError("L'archive ne contient pas VPN Rotate") }
+        guard bundle?.bundleIdentifier == expectedID else { throw UpdateError(String(localized: "L'archive ne contient pas VPN Rotate")) }
         guard bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == version else {
-            throw UpdateError("La version de l'archive ne correspond pas")
+            throw UpdateError(String(localized: "La version de l'archive ne correspond pas"))
         }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", fresh.path], "Signature de l'application invalide")
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", fresh.path], String(localized: "Signature de l'application invalide"))
         verified = true
         return fresh
     }
@@ -168,7 +167,7 @@ final class Updater: ObservableObject {
         NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
             Task { @MainActor in
                 if let error {
-                    self.phase = .failed("Nouvelle version installée, mais relance impossible : \(error.localizedDescription). Rouvrez VPN Rotate.")
+                    self.phase = .failed(String(localized: "Nouvelle version installée, mais relance impossible : \(error.localizedDescription). Rouvrez VPN Rotate."))
                 } else {
                     NSApp.terminate(nil)
                 }
