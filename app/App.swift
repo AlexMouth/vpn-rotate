@@ -302,7 +302,9 @@ struct DashboardView: View {
         let link = home.flatMap { home in coordinate.map { [home, $0] } }
         let lines = showCircuit ? circuitMap.lines
             : link.map { [MapLine(id: "home", points: $0, color: VPNState.connected.color, width: 3, dash: [2, 8])] } ?? []
-        return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines) { project in
+        let canRecenter = serversOpen || showCircuit || coordinate != nil
+        return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines,
+                        recenter: canRecenter ? recenter : nil) { project in
             if serversOpen {
                 ForEach(serverCountries, id: \.self) { code in
                     if let point = countryCoordinate(code) {
@@ -347,14 +349,12 @@ struct DashboardView: View {
                     .padding(4)
                     .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Spacer()
-                    if showCircuit || coordinate != nil { recenterButton }
                 }
-                .glassGroup()
                 if showCircuit {
                     CircuitCard(circuit: circuit, running: model.installed, current: model.currentName,
                                 selection: $selection.value)
                 } else {
-                    TrafficCard(live: model.live)
+                    TrafficCard(live: model.live, compact: model.state != .connected)
                 }
             }
             .padding(14)
@@ -384,8 +384,9 @@ struct DashboardView: View {
         return MapRegion(
             center: CLLocationCoordinate2D(latitude: max(-65, min(65, (south + north) / 2)),
                                            longitude: center),
-            latitudeDelta: min(120, max(20, (north - south) * 1.6)),
-            longitudeDelta: min(340, max(30, span * 1.25)))
+            // Marge fixe en plus : les pays du bord ne collent pas au panneau
+            latitudeDelta: min(130, max(24, (north - south) * 1.5 + 16)),
+            longitudeDelta: min(340, max(36, span * 1.3 + 24)))
     }
 
     // MARK: Carte
@@ -427,18 +428,6 @@ struct DashboardView: View {
         map.show(target, animated: !reduceMotion)
     }
 
-    private var recenterButton: some View {
-        Button(action: recenter) {
-            Image(systemName: "scope")
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: 34, height: 34)
-                .glassPanel(Circle(), interactive: true)
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressableStyle())
-        .help("Recentrer la carte")
-        .accessibilityLabel("Recentrer la carte")
-    }
 }
 
 /// Pays où se trouve au moins un serveur de la liste
@@ -495,8 +484,23 @@ struct Countdown: View {
 struct TrafficCard: View {
     @EnvironmentObject var model: Model
     @ObservedObject var live: Live
+    /// VPN coupé : une seule ligne, sans graphique, pour laisser la place à la carte
+    var compact = false
 
     var body: some View {
+        if compact {
+            HStack(spacing: 24) {
+                rates(live.samples.last)
+                Spacer()
+                tunnelLabel
+            }
+            .floatingCard()
+        } else {
+            full
+        }
+    }
+
+    private var full: some View {
         let last = live.samples.last
         let end = last?.id ?? 60
         return VStack(alignment: .leading, spacing: 10) {
@@ -660,6 +664,8 @@ struct ServersView: View {
         } isTargeted: { dropping.value = $0 }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
+                // Place des boutons de la fenêtre, au-dessus de l'en-tête
+                WindowDragArea().frame(height: 26)
                 header.frame(height: 56)
                 Divider()
             }
@@ -778,6 +784,8 @@ struct ServersView: View {
             }
         }
         .listStyle(.inset)
+        // Fond transparent : le verre du panneau se voit à travers la liste
+        .scrollContentBackground(.hidden)
         // Une liste neuve pour chaque présentation : macOS gère mal le passage de l'une à l'autre.
         // Renommer un serveur ne la change pas : le champ en cours de modification reste en place.
         .id([AnyHashable(byCountry), AnyHashable(filter)])
@@ -1834,10 +1842,8 @@ struct RootView: View {
             ServersView(preview: preview, add: { importing.value = true }, close: { page.value = .home })
                 .frame(width: PanelWidth.servers - PanelWidth.margin)
                 .frame(maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.primary.opacity(0.1)))
-                .shadow(color: .black.opacity(0.3), radius: 18, y: 6)
+                .glassPanel(RoundedRectangle(cornerRadius: 18, style: .continuous), shadow: 14)
                 .transition(.move(edge: .leading).combined(with: .opacity))
         } else {
             ControlPanel(page: $page.value)

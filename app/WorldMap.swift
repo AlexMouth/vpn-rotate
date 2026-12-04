@@ -344,15 +344,18 @@ struct WorldMap<Overlay: View>: View {
     /// Pays survolé dans la liste des serveurs, surligné à part
     let preview: String?
     let lines: [MapLine]
+    /// Recentrer : rangé avec le zoom quand il y a de quoi recentrer
+    let recenter: (() -> Void)?
     let overlay: (MapProjection) -> Overlay
 
     init(controller: WorldMapController, highlight: String?, preview: String? = nil, lines: [MapLine],
-         @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
+         recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
         self.controller = controller
         camera = controller.camera
         self.highlight = highlight
         self.preview = preview
         self.lines = lines
+        self.recenter = recenter
         self.overlay = overlay
     }
 
@@ -362,7 +365,8 @@ struct WorldMap<Overlay: View>: View {
             ZStack(alignment: .topLeading) {
                 WorldCanvas(camera: camera.value, center: CGPoint(x: free.midX, y: free.midY),
                             highlight: highlight, preview: preview, lines: lines, overlay: overlay)
-                zoomButtons.position(x: free.maxX - 26, y: free.minY + 48)
+                zoomButtons.fixedSize()
+                    .position(x: free.maxX - 26, y: free.minY + (recenter == nil ? 48 : 64))
             }
             .contentShape(Rectangle())
             .gesture(drag)
@@ -417,6 +421,18 @@ struct WorldMap<Overlay: View>: View {
             zoomButton("plus", "Zoomer", 1)
             Divider().frame(width: 20)
             zoomButton("minus", "Dézoomer", -1)
+            if let recenter {
+                Divider().frame(width: 20)
+                Button(action: recenter) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Recentrer la carte")
+                .accessibilityLabel("Recentrer la carte")
+            }
         }
         .glassPanel(RoundedRectangle(cornerRadius: 9, style: .continuous), shadow: 5)
     }

@@ -36,7 +36,7 @@ struct ControlPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Place des boutons de la fenêtre (fermer, réduire, agrandir)
-            WindowDragArea().frame(height: 30)
+            WindowDragArea().frame(height: 46)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     stateRow
@@ -45,6 +45,11 @@ struct ControlPanel: View {
                     if model.state == .paused, let text = model.resumeText { pauseWarning(text) }
                     modeRow
                     actions
+                    if model.installed {
+                        SessionFacts(live: model.live)
+                    } else if !model.library.single, !model.library.selected.isEmpty {
+                        rotationPreview
+                    }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 14)
             }
@@ -54,6 +59,15 @@ struct ControlPanel: View {
         }
         .frame(width: PanelWidth.control - PanelWidth.margin)
         .frame(maxHeight: .infinity)
+        // Le haut du panneau prend la couleur de l'état : on le voit d'un coup d'œil
+        .background {
+            LinearGradient(stops: [.init(color: model.state.color.opacity(0.28), location: 0),
+                                   .init(color: model.state.color.opacity(0), location: 0.35)],
+                           startPoint: .top, endPoint: .bottom)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .animation(.easeInOut(duration: 0.4), value: model.state)
+                .allowsHitTesting(false)
+        }
         .glassPanel(RoundedRectangle(cornerRadius: 18, style: .continuous), shadow: 14)
     }
 
@@ -261,6 +275,33 @@ struct ControlPanel: View {
         }
     }
 
+    /// VPN arrêté : les serveurs qui tourneront au démarrage
+    private var rotationPreview: some View {
+        let servers = model.library.selected
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Dans la rotation").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(servers.prefix(6)) { server in
+                HStack(spacing: 8) {
+                    Text(countryCode(in: server.name).map(flag) ?? "🌐")
+                    Text(server.name).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if server.favorite {
+                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
+                    }
+                }
+            }
+            if servers.count > 6 {
+                Button(servers.count == 7 ? "et 1 autre…" : "et \(servers.count - 6) autres…") { page = .servers }
+                    .buttonStyle(.link).font(.caption)
+            }
+        }
+        .font(.callout)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.top, 4)
+    }
+
     // MARK: Pages
 
     private var navigation: some View {
@@ -332,5 +373,43 @@ struct FloatingSheet<Content: View>: View {
             .frame(maxWidth: 860)
             .padding(.horizontal, 40).padding(.top, 36).padding(.bottom, 28)
         }
+    }
+}
+
+/// Repères de la session en cours, sous les boutons : prochain changement, durée, données
+private struct SessionFacts: View {
+    @EnvironmentObject var model: Model
+    @ObservedObject var live: Live
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.state != .paused, !model.library.single, model.interval > 0, let last = model.lastChange {
+                fact("forward.fill", "Prochain serveur") {
+                    Text(last.addingTimeInterval(model.interval), style: .time)
+                }
+            }
+            if let connection = live.connection {
+                fact("clock", "Connecté depuis") { Text(duration(max(0, Date().timeIntervalSince(connection.start)))) }
+                let total = Int64(clamping: connection.received) &+ Int64(clamping: connection.sent)
+                fact("arrow.up.arrow.down", "Données échangées") {
+                    Text(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))
+                }
+            }
+        }
+        .font(.callout)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.top, 4)
+    }
+
+    private func fact<V: View>(_ symbol: String, _ title: String, @ViewBuilder value: () -> V) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            value().monospacedDigit().fontWeight(.medium)
+        }
+        .lineLimit(1)
     }
 }
