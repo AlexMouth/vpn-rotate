@@ -55,10 +55,25 @@ enum SpeedProbe {
         guard total >= 1_000_000, elapsed > 0 else { return nil }
         return Double(total) * 8 / elapsed / 1_000_000
     }
+
+    /// Petit téléchargement (100 Ko) pour repérer une connexion qui rame. Durée en secondes, nil : échec.
+    static func quickCheck() async -> TimeInterval? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 10
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        guard let url = URL(string: base + "?bytes=100000") else { return nil }
+        let start = Date()
+        guard let (data, response) = try? await session.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count >= 100_000 else { return nil }
+        return Date().timeIntervalSince(start)
+    }
 }
 
 extension Model {
-    private func record(_ mbps: Double, for server: UUID) {
+    func record(_ mbps: Double, for server: UUID) {
         speeds[server] = SpeedResult(mbps: mbps, date: Date())
         SpeedResult.save(speeds)
     }
@@ -174,10 +189,33 @@ extension Model {
 struct SpeedCard: View {
     @EnvironmentObject var model: Model
     @StateObject private var lastText = Box<String?>(nil)
+    @AppStorage(SmartRotation.slowKey) private var switchWhenSlow = true
+    @AppStorage(SmartRotation.fastKey) private var preferFast = true
 
     var body: some View {
         SettingsCard(symbol: "speedometer", color: .orange, title: "Débit des serveurs",
                      subtitle: "Vitesse réelle de téléchargement à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur.") {
+            Toggle(isOn: $switchWhenSlow) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Changer de serveur si la connexion rame")
+                    Text("Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            Toggle(isOn: $preferFast) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Revenir plus souvent sur les serveurs rapides")
+                    Text(model.speeds.count >= 2
+                         ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides. Remplace l'ordre choisi tant que l'app est ouverte."
+                         : "Mesurez d'abord au moins 2 serveurs : en attendant, l'ordre choisi s'applique.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            Divider()
             HStack(spacing: 8) {
                 Button {
                     Task { lastText.value = await model.measureCurrentSpeed() }

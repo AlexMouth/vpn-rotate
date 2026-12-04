@@ -61,6 +61,7 @@ extension Model {
         automationCheck = now
         followWiFiRules()
         followSchedule(now)
+        smartRotation(now)
     }
 
     /// Réapplique les réglages déjà en place quand le rythme voulu change (début ou fin de plage)

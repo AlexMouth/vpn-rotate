@@ -308,6 +308,12 @@ final class Model: ObservableObject {
     var automationCheck = Date.distantPast
     var scheduleRetry = Date.distantPast
     var lastSSID: String?
+    // Rotation intelligente (Smart.swift)
+    var slowCheck = Date.distantPast
+    var slowSession: Date?
+    var slowSwitches: [Date] = []
+    var fastSession: Date?
+    var checkingSlow = false
     @Published var checkingLeaks = false
     @Published var leakReport: LeakReport?
     /// Session déjà vérifiée automatiquement (une seule vérification par changement de serveur)
