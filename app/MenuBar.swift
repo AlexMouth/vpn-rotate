@@ -6,14 +6,31 @@ enum MenuBarSetting {
     static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 }
 
-/// Icône de la barre des menus : l'état du VPN d'un coup d'œil
+/// Icône de la barre des menus : l'état du VPN d'un coup d'œil.
+/// En couleur quand l'adresse est exposée (tunnel tombé, VPN arrêté, pause) ;
+/// avec l'option « Icône en couleur », aussi quand tout va bien.
 struct MenuBarLabel: View {
+    static let colorKey = "menuBarColor"
     @ObservedObject var state: Box<VPNState>
+    @AppStorage(MenuBarLabel.colorKey) private var allColored = false
 
     var body: some View {
-        // Image modèle (monochrome) : macOS l'adapte au fond de la barre
-        Image(systemName: state.value.symbol)
+        Image(nsImage: Self.image(state.value, colored: allColored || state.value.exposed))
             .accessibilityLabel("VPN Rotate : \(state.value.title)")
+    }
+
+    /// Image modèle (monochrome) : macOS l'adapte au fond de la barre.
+    /// En couleur, l'image n'est plus un modèle, sinon macOS retirerait la couleur.
+    static func image(_ state: VPNState, colored: Bool) -> NSImage {
+        let base = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil) ?? NSImage()
+        guard colored else {
+            base.isTemplate = true
+            return base
+        }
+        let config = NSImage.SymbolConfiguration(paletteColors: [.white, NSColor(state.color)])
+        let image = base.withSymbolConfiguration(config) ?? base
+        image.isTemplate = false
+        return image
     }
 }
 

@@ -15,7 +15,7 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Débit en direct, statistiques par serveur et hors VPN, avec export CSV. Le détail heure par heure couvre environ les 90 derniers jours enregistrés ; les jours plus anciens sont gardés sous forme de totaux par jour
 - Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe (sauf pendant une pause). Les adresses des serveurs désignés par un nom sont gardées pour pouvoir se reconnecter
 - Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, et en option chaque changement de serveur (tant que l'application est ouverte)
-- Icône dans la barre des menus : état du VPN, IP, changement de serveur, pause et arrêt ; l'application y reste quand sa fenêtre est fermée
+- Icône dans la barre des menus : état du VPN (en couleur quand l'adresse réelle est visible), IP, changement de serveur, pause et arrêt ; l'application y reste quand sa fenêtre est fermée
 - Raccourci clavier (en option, dans les réglages, ⌃⌥⌘N par défaut, modifiable) : change de serveur depuis n'importe quelle app, tant que l'application est ouverte, sans autorisation d'accessibilité
 - Horaires (en option, dans les réglages) : un autre rythme de rotation sur une plage horaire, par exemple aucun changement de serveur la nuit
 - Réseaux Wi-Fi (en option) : le VPN s'arrête sur vos réseaux de confiance et, si vous le voulez, démarre sur les autres. macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation ; l'application ne lit jamais votre position. Un réseau par câble ne change rien

@@ -535,7 +535,7 @@ final class Model: ObservableObject {
         var numbers: [String: Int]?
         var lists: [String: [String]]?
     }
-    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key,
+    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key, MenuBarLabel.colorKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey,

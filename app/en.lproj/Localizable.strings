@@ -630,3 +630,6 @@
 "à" = "to";
 "à %@" = "%@";
 "à demain %@" = "tomorrow %@";
+"Icône en couleur" = "Colored icon";
+"Verte quand le VPN est connecté, rouge s'il est coupé, orange s'il est arrêté, violette en pause." = "Green when the VPN is connected, red if it is cut off, orange if it is stopped, purple when paused.";
+"En couleur seulement quand votre vraie adresse est visible : rouge si le VPN est coupé, orange s'il est arrêté, violette en pause." = "In color only when your real address is visible: red if the VPN is cut off, orange if it is stopped, purple when paused.";

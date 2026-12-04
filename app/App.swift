@@ -87,6 +87,9 @@ enum VPNState {
         }
     }
 
+    /// Vraie adresse visible ou VPN en panne : l'icône de la barre des menus passe en couleur
+    var exposed: Bool { self == .paused || self == .noTunnel || self == .off }
+
     var title: String {
         switch self {
         case .connected: String(localized: "Connecté")
@@ -1138,6 +1141,7 @@ struct SettingsPage: View {
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
     @AppStorage(WeeklySummary.key) private var weeklySummary = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
+    @AppStorage(MenuBarLabel.colorKey) private var menuBarColor = false
     @AppStorage(Hotkey.key) private var hotkeyOn = false
     @ObservedObject private var hotkey = Hotkey.shared
     @StateObject private var loginItem = LoginItem()
@@ -1364,6 +1368,20 @@ struct SettingsPage: View {
                 }
             }
             .toggleStyle(.switch)
+            if menuBar {
+                Divider()
+                Toggle(isOn: $menuBarColor) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Icône en couleur")
+                        Text(menuBarColor
+                             ? "Verte quand le VPN est connecté, rouge s'il est coupé, orange s'il est arrêté, violette en pause."
+                             : "En couleur seulement quand votre vraie adresse est visible : rouge si le VPN est coupé, orange s'il est arrêté, violette en pause.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+            }
         }
     }
 
