@@ -38,7 +38,7 @@ enum SmartRotation {
 
 /// Une action faite toute seule par l'app, gardée dans l'historique de la carte Débit
 struct SmartEvent: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case slow, pause, remeasure, hold }
+    enum Kind: String, Codable { case slow, pause, remeasure, hold, app, wake }
     var id = UUID()
     var date: Date
     var kind: Kind

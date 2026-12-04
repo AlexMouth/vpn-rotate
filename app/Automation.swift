@@ -60,6 +60,7 @@ extension Model {
         guard now.timeIntervalSince(automationCheck) >= 5 else { return }
         automationCheck = now
         followWiFiRules()
+        followAppPause(now)
         followQuietTimes(now)
         followSchedule(now)
         smartRotation(now)

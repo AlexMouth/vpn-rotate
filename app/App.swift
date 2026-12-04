@@ -1163,6 +1163,7 @@ struct SettingsPage: View {
                 LeakCard()
                 SpeedCard()
                 QuietCard()
+                AppsCard()
                 WiFiCard()
                 notifications
                 menuBarCard
@@ -1370,7 +1371,7 @@ struct SettingsPage: View {
                      subtitle: "Depuis n'importe quelle app, tant que VPN Rotate est ouverte, même fenêtre fermée.") {
             Toggle(isOn: $hotkeyOn) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Changer de serveur avec \(Hotkey.label)")
+                    Text("Changer de serveur avec \(hotkey.label)")
                     Text(model.library.single ? "En mode serveur unique, reconnecte le même serveur. Un bip signale que ce n'est pas possible."
                          : "Passe au serveur suivant, ou reprend après une pause. Un bip signale que ce n'est pas possible.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1379,6 +1380,28 @@ struct SettingsPage: View {
             }
             .toggleStyle(.switch)
             .onChange(of: hotkeyOn) { hotkey.update() }
+            HStack(spacing: 8) {
+                if hotkey.recording {
+                    Label("Appuyez sur la combinaison…", systemImage: "keyboard")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Button("Annuler") { hotkey.stopRecording() }.controlSize(.small)
+                } else {
+                    Text(hotkey.label)
+                        .font(.callout.monospaced().weight(.medium))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityLabel("Raccourci actuel : \(hotkey.label)")
+                    Button("Modifier…") { hotkey.startRecording() }.controlSize(.small)
+                    if !hotkey.isDefault {
+                        Button("Par défaut") { hotkey.reset() }.controlSize(.small)
+                    }
+                }
+                Spacer()
+            }
+            if hotkey.recording {
+                Text("Avec au moins ⌘, ⌥ ou ⌃. Échap pour annuler.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if hotkey.failed {
                 Label("Ce raccourci est déjà utilisé par une autre app.", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(.orange)

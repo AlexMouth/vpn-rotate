@@ -33,7 +33,7 @@ enum WeeklySummary {
         let held = recent.filter { $0.kind == .hold }.count
         var actions: [String] = []
         if slow > 0 { actions.append("\(slow) changement\(slow > 1 ? "s" : "") pour lenteur") }
-        if held > 0 { actions.append("\(held) report\(held > 1 ? "s" : "") pendant un appel ou un téléchargement") }
+        if held > 0 { actions.append("\(held) changement\(held > 1 ? "s" : "") reporté\(held > 1 ? "s" : "") pour ne pas vous couper") }
         lines.append(actions.isEmpty ? "Aucune action automatique." : "Actions automatiques : " + actions.joined(separator: ", ") + ".")
         return lines.joined(separator: " ")
     }

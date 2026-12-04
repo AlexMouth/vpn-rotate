@@ -326,6 +326,14 @@ final class Model: ObservableObject {
     var holdExhausted = false
     var holdLogged = false
     var holdRequesting = false
+    // Apps et réveil (Apps.swift)
+    /// App qui a mis le VPN en pause (nil : pas de pause pour une app)
+    @Published var appPause: String?
+    var appPauseDeclined = false
+    var appPauseRenewing = false
+    var sleptAt: Date?
+    /// Débits mesurés au fil du temps, par serveur (SpeedChart.swift)
+    @Published var speedHistory: [UUID: [SpeedPoint]] = SpeedHistory.load()
     /// Relevés du tunnel : date, durée couverte, octets reçus
     var trafficSamples: [(Date, TimeInterval, UInt64)] = []
     @Published var checkingLeaks = false
@@ -402,15 +410,20 @@ final class Model: ObservableObject {
         }
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+            MainActor.assumeIsolated {
+                self?.tick()
+                self?.wentToSleep()
+            }
         }
         workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             // Le temps passé en veille n'est pas du temps hors VPN
             MainActor.assumeIsolated {
                 self?.previous?.time = Date()
                 self?.reload()
+                self?.wokeUp()
             }
         }
+        watchApps()
         refresh()
         lastRefresh = Date()
         watchFiles()
@@ -526,9 +539,11 @@ final class Model: ObservableObject {
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey,
-                                            LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey]
-    private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey]
-    private static let backupLists = [WiFiRules.trustedKey]
+                                            LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey,
+                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key]
+    private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey,
+                                        WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey]
+    private static let backupLists = [WiFiRules.trustedKey, AppRules.holdKey, AppRules.pauseKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
     @discardableResult
@@ -612,15 +627,22 @@ final class Model: ObservableObject {
         }
         // Heures de 0 à 23, rythme parmi les choix proposés
         for (key, value) in backup.numbers ?? [:] where Self.backupNumbers.contains(key) {
-            let valid = key == NightSchedule.minutesKey ? NightSchedule.choices.contains(value) : (0..<24).contains(value)
+            let valid = switch key {
+            case NightSchedule.minutesKey: NightSchedule.choices.contains(value)
+            case WakeRotation.minutesKey: WakeRotation.choices.contains(value)
+            case Hotkey.codeKey: (0..<128).contains(value)
+            case Hotkey.modifiersKey: Hotkey.validModifiers(value)
+            default: (0..<24).contains(value)
+            }
             if valid { UserDefaults.standard.set(value, forKey: key) }
         }
         for (key, value) in backup.lists ?? [:] where Self.backupLists.contains(key) {
-            UserDefaults.standard.set(Array(value.prefix(100)), forKey: key)
+            let kept = key == WiFiRules.trustedKey ? Array(value.prefix(100)) : Array(value.filter(AppRules.valid).prefix(AppRules.limit))
+            UserDefaults.standard.set(kept, forKey: key)
         }
         lastSSID = nil
         scheduleRetry = .distantPast
-        Hotkey.shared.update()
+        Hotkey.shared.reload()
         message = nil
 
         let count = restored.servers.count

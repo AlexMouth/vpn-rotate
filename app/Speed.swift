@@ -76,6 +76,8 @@ extension Model {
     func record(_ mbps: Double, for server: UUID) {
         speeds[server] = SpeedResult(mbps: mbps, date: Date())
         SpeedResult.save(speeds)
+        speedHistory[server] = SpeedHistory.append(SpeedPoint(date: Date(), mbps: mbps), to: speedHistory[server] ?? [])
+        SpeedHistory.save(speedHistory)
     }
 
     /// Mesure le serveur actuel (ou la connexion sans VPN) et renvoie une phrase
@@ -250,7 +252,7 @@ struct SpeedCard: View {
                 ForEach(events) { event in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: icon(event.kind))
-                            .foregroundStyle(event.kind == .remeasure ? Color.accentColor : event.kind == .hold ? .teal : .orange)
+                            .foregroundStyle(color(event.kind))
                             .frame(width: 16)
                         Text(event.text).font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
@@ -304,6 +306,7 @@ struct SpeedCard: View {
             let rows = results
             if !rows.isEmpty {
                 Divider()
+                SpeedChart()
                 let best = rows.map(\.1.mbps).max() ?? 1
                 let slow = Set(model.slowServers)
                 ForEach(rows, id: \.0.id) { server, result in
@@ -348,12 +351,23 @@ struct SpeedCard: View {
         }
     }
 
+    private func color(_ kind: SmartEvent.Kind) -> Color {
+        switch kind {
+        case .remeasure, .wake: .accentColor
+        case .hold: .teal
+        case .app: .purple
+        case .slow, .pause: .orange
+        }
+    }
+
     private func icon(_ kind: SmartEvent.Kind) -> String {
         switch kind {
         case .slow: "tortoise.fill"
         case .pause: "pause.circle.fill"
         case .remeasure: "arrow.clockwise.circle.fill"
         case .hold: "hand.raised.fill"
+        case .app: "app.badge.fill"
+        case .wake: "sunrise.fill"
         }
     }
 

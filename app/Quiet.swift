@@ -22,13 +22,28 @@ enum QuietTimes {
     /// Au-delà, le changement se fait quand même (micro resté ouvert, téléchargement sans fin)
     static let maxCall: TimeInterval = 3 * 3600
     static let maxDownload: TimeInterval = 30 * 60
+    static let maxApp: TimeInterval = 12 * 3600
     /// Le report n'est posé qu'à l'approche du changement prévu
     static let lead: TimeInterval = 240
 }
 
 enum QuietReason: Equatable {
-    case call, download
-    var text: String { self == .call ? "appel en cours" : "téléchargement en cours" }
+    case call, download, app(String)
+    var text: String {
+        switch self {
+        case .call: "appel en cours"
+        case .download: "téléchargement en cours"
+        case .app(let name): "\(name) ouverte"
+        }
+    }
+    /// Au-delà, le changement se fait quand même
+    var limit: TimeInterval {
+        switch self {
+        case .call: QuietTimes.maxCall
+        case .download: QuietTimes.maxDownload
+        case .app: QuietTimes.maxApp
+        }
+    }
 }
 
 /// Micro ou caméra utilisés par une app (rien n'est écouté ni filmé : on lit seulement l'état)
@@ -134,12 +149,14 @@ extension Model {
         var reason: QuietReason?
         if QuietTimes.calls, CallDetector.inCall {
             reason = .call
+        } else if AppRules.holdOn, let name = AppRules.runningName(AppRules.holdApps) {
+            reason = .app(name)
         } else if QuietTimes.downloads, let rate = downloadRate, rate >= QuietTimes.downloadBytesPerSecond {
             reason = .download
         }
         // Report trop long : le changement se fait, puis plus de report tant que ça continue
         if let reason, let started = holdStarted,
-           now.timeIntervalSince(started) >= (reason == .call ? QuietTimes.maxCall : QuietTimes.maxDownload) {
+           now.timeIntervalSince(started) >= reason.limit {
             holdExhausted = true
         }
         if reason == nil { holdExhausted = false }
@@ -196,15 +213,20 @@ extension Model {
 struct QuietCard: View {
     @AppStorage(QuietTimes.callsKey) private var calls = true
     @AppStorage(QuietTimes.downloadsKey) private var downloads = true
+    @AppStorage(AppRules.holdOnKey) private var apps = true
 
     var body: some View {
         SettingsCard(symbol: "phone.badge.waveform.fill", color: .teal, title: "Ne pas déranger",
-                     subtitle: "Le changement de serveur coupe la connexion quelques secondes : il attend la fin d'un appel ou d'un téléchargement.") {
+                     subtitle: "Le changement de serveur coupe la connexion quelques secondes : il attend la fin d'un appel, d'un téléchargement ou la fermeture des apps choisies.") {
             toggle($calls, "Pendant un appel",
                    "Micro ou caméra utilisés (Zoom, Teams, FaceTime, Meet…). Rien n'est écouté : l'app voit seulement s'ils sont allumés. Au plus 3 heures.")
             Divider()
             toggle($downloads, "Pendant un gros téléchargement",
                    "Plus de 1,5 Mo/s reçus pendant 30 secondes. Au plus 30 minutes.")
+            Divider()
+            toggle($apps, "Quand certaines apps sont ouvertes",
+                   "Banque, streaming, jeu… La rotation attend leur fermeture. Au plus 12 heures.")
+            if apps { AppListEditor(key: AppRules.holdKey) }
         }
     }
 
