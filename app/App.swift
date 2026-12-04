@@ -1136,6 +1136,7 @@ struct SettingsPage: View {
     @StateObject private var backupNote = Box<String?>(nil)
     @AppStorage(Notifier.alertsKey) private var notifyAlerts = true
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
+    @AppStorage(WeeklySummary.key) private var weeklySummary = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @AppStorage(Hotkey.key) private var hotkeyOn = false
     @ObservedObject private var hotkey = Hotkey.shared
@@ -1161,6 +1162,7 @@ struct SettingsPage: View {
                 killSwitch
                 LeakCard()
                 SpeedCard()
+                QuietCard()
                 WiFiCard()
                 notifications
                 menuBarCard
@@ -1328,7 +1330,10 @@ struct SettingsPage: View {
             Divider()
             notifyToggle($notifyChanges, "Changements de serveur",
                          "À chaque rotation, quand la fenêtre n'est pas au premier plan.")
-            if model.notificationsDenied && (notifyAlerts || notifyChanges) {
+            Divider()
+            notifyToggle($weeklySummary, "Résumé de la semaine",
+                         "Le dimanche soir : données passées par le VPN, serveur le plus rapide, actions automatiques.")
+            if model.notificationsDenied && (notifyAlerts || notifyChanges || weeklySummary) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text("macOS bloque les notifications de VPN Rotate.").font(.callout)

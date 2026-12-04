@@ -26,7 +26,10 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Rotation qui privilégie les serveurs rapides (dans la carte Débit, activé par défaut) : une fois au moins 2 serveurs mesurés, le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides. Fonctionne tant que l'application est ouverte
 - Nouvelle mesure du débit chaque semaine (dans la carte Débit, activée par défaut) : la nuit, entre 1 h et 6 h, quand le Mac n'est pas utilisé depuis 15 minutes. Elle s'arrête dès que vous revenez. Si le Mac est éteint toutes les nuits, elle se fait après 10 jours, lors d'une absence de 30 minutes
 - Historique dans la carte Débit : ce que l'application a fait toute seule (serveur quitté parce qu'il était lent, pause des changements automatiques, mesure de la semaine)
-- Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr
+- Ne pas déranger (dans les réglages, activé par défaut) : le changement de serveur attend la fin d'un appel (micro ou caméra utilisés par Zoom, Teams, FaceTime, Meet…, au plus 3 heures) ou d'un gros téléchargement (plus de 1,5 Mo/s pendant 30 secondes, au plus 30 minutes). Rien n'est écouté : l'application voit seulement si le micro ou la caméra sont allumés. Si l'application est quittée, le changement se fait quelques minutes plus tard
+- Résumé de la semaine (dans les notifications, activé par défaut) : le dimanche soir, données passées par le VPN, serveur le plus rapide et actions automatiques
+- Moins d'activité au repos : relevés espacés à 60 secondes en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'est active
+- Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages (horaires, réseaux Wi-Fi, débit, ne pas déranger…) dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr
 - Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
 - Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic
 - Réglages et journal

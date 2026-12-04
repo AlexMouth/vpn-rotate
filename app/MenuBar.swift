@@ -63,7 +63,9 @@ struct MenuBarMenu: View {
         }
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
         if model.state == .paused, let text = model.resumeText { Text(text) }
-        if model.currentID != nil, model.interval > 0, let next = model.nextChange {
+        if let reason = model.holdReason {
+            Text("Changement reporté : \(reason.text)")
+        } else if model.currentID != nil, model.interval > 0, let next = model.nextChange {
             Text("Prochain changement vers \(next.formatted(date: .omitted, time: .shortened))")
         }
 

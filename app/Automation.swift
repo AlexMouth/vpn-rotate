@@ -60,14 +60,17 @@ extension Model {
         guard now.timeIntervalSince(automationCheck) >= 5 else { return }
         automationCheck = now
         followWiFiRules()
+        followQuietTimes(now)
         followSchedule(now)
         smartRotation(now)
+        weeklySummary(now)
     }
 
     /// Réapplique les réglages déjà en place quand le rythme voulu change (début ou fin de plage)
     private func followSchedule(_ now: Date) {
         // Pas pendant une pause (appliquer la terminerait) ni avec des changements non appliqués
-        guard installed, !busy, paused == nil, !pending, !scriptsOutdated,
+        // Pas pendant un appel ou un téléchargement : appliquer reconnecterait
+        guard installed, !busy, paused == nil, !pending, !scriptsOutdated, holdReason == nil,
               let applied, !applied.single, interval > 0 else { return }
         let wanted = NightSchedule.seconds(dayMinutes: applied.minutes, at: now)
         guard Int(interval) != wanted, now.timeIntervalSince(scheduleRetry) >= 600 else { return }

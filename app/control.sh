@@ -9,6 +9,9 @@
 #     (met aussi fin à la pause)
 #   control.sh pause <5|15|60>
 #     (minutes sans VPN ni blocage ; stats.sh lance ensuite la reprise)
+#   control.sh hold <0..30>
+#     (reporte le prochain changement de serveur de N minutes : appel ou gros
+#     téléchargement ; 0 lève le report et fait le changement s'il attendait)
 #   control.sh stop
 #   control.sh uninstall
 set -e
@@ -183,7 +186,7 @@ case "$1" in
     mkdir -p "$(dirname "$LOG")"
     unload
     unload_stats
-    rm -f "$SHARE/paused"
+    rm -f "$SHARE/paused" "$SHARE/hold" "$SHARE/held"
     # Bloqué avant de couper l'ancien tunnel : rien ne sort jusqu'au suivant
     if [ "$killswitch" = on ]; then
       killswitch_on "" "$new" >> "$LOG" || true
@@ -260,6 +263,8 @@ EOF
       start_resume || die "La reprise n'a pas pu être lancée. Nouvel essai automatique dans une minute."
       exit 0
     fi
+    # Demande explicite : elle passe avant un report
+    rm -f "$SHARE/hold" "$SHARE/held"
     # Recharger relance le script et remet le minuteur à zéro
     unload
     # Demande explicite : elle remplace une reconnexion automatique en attente
@@ -290,7 +295,7 @@ EOF
       try_load "$STATSPLIST" || true
       die "Pause impossible : la reprise automatique n'a pas pu être préparée."
     fi
-    rm -f "$DIR/next"
+    rm -f "$DIR/next" "$SHARE/hold" "$SHARE/held"
     down_all || true
     killswitch_off >> "$LOG" || true
     # Supprimé par une reprise interrompue juste avant : sans ce fichier, le VPN
@@ -298,10 +303,32 @@ EOF
     if [ ! -e "$SHARE/paused" ]; then : > "$SHARE/paused"; fi
     echo "$(date '+%F %T') VPN en pause jusqu'à $(date -r "$end" '+%H:%M')" >> "$LOG"
     ;;
+  hold)
+    [[ "$2" =~ ^([0-9]|[12][0-9]|30)$ ]] || die "Durée de report invalide."
+    [ -f "$PLIST" ] || die "Service non installé."
+    if [ "$2" -eq 0 ]; then
+      rm -f "$SHARE/hold"
+      if [ -e "$SHARE/held" ]; then
+        rm -f "$SHARE/held"
+        echo "$(date '+%F %T') fin du report, changement de serveur" >> "$LOG"
+        unload
+        load
+      fi
+      exit 0
+    fi
+    # Pendant une pause, rien à reporter
+    [ ! -e "$SHARE/paused" ] || exit 0
+    boot=$(boot_session) || true
+    [ -n "$boot" ] || die "Report impossible : démarrage du Mac non identifié."
+    end=$(($(date +%s) + $2 * 60))
+    echo "$end $boot" > "$SHARE/hold.new"
+    chmod 644 "$SHARE/hold.new"
+    mv -f "$SHARE/hold.new" "$SHARE/hold"
+    ;;
   stop)
     unload
     unload_stats
-    rm -f "$SHARE/paused"
+    rm -f "$SHARE/paused" "$SHARE/hold" "$SHARE/held"
     down_all
     killswitch_off >> "$LOG" || true
     # Sans le plist, le VPN ne repart pas au redémarrage

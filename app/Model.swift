@@ -318,6 +318,16 @@ final class Model: ObservableObject {
     @Published var smartLog: [SmartEvent] = SmartEvent.load()
     var autoSpeedAttempt = Date.distantPast
     var autoSpeedRunning = false
+    // Appel ou téléchargement en cours (Quiet.swift)
+    /// Raison du report affichée (nil : aucun report)
+    @Published var holdReason: QuietReason?
+    var holdUntil: Date?
+    var holdStarted: Date?
+    var holdExhausted = false
+    var holdLogged = false
+    var holdRequesting = false
+    /// Relevés du tunnel : date, durée couverte, octets reçus
+    var trafficSamples: [(Date, TimeInterval, UInt64)] = []
     @Published var checkingLeaks = false
     @Published var leakReport: LeakReport?
     /// Session déjà vérifiée automatiquement (une seule vérification par changement de serveur)
@@ -508,9 +518,17 @@ final class Model: ObservableObject {
         var library: Library
         var configs: [String: String]
         var preferences: [String: Bool]
+        /// Ajoutés en 2.19 : absents des sauvegardes plus anciennes
+        var numbers: [String: Int]?
+        var lists: [String: [String]]?
     }
     private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key,
-                                            Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry"]
+                                            Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
+                                            QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
+                                            SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey,
+                                            LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey]
+    private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey]
+    private static let backupLists = [WiFiRules.trustedKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
     @discardableResult
@@ -525,11 +543,20 @@ final class Model: ObservableObject {
         for key in Self.backupPreferences {
             if let value = UserDefaults.standard.object(forKey: key) as? Bool { preferences[key] = value }
         }
+        var numbers: [String: Int] = [:]
+        for key in Self.backupNumbers {
+            if let value = UserDefaults.standard.object(forKey: key) as? Int { numbers[key] = value }
+        }
+        var lists: [String: [String]] = [:]
+        for key in Self.backupLists {
+            if let value = UserDefaults.standard.stringArray(forKey: key) { lists[key] = value }
+        }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences))
+            let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences,
+                                                    numbers: numbers, lists: lists))
             try data.write(to: url, options: .atomic)
             // Contient les clés des serveurs : lisible seulement par vous
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -583,6 +610,16 @@ final class Model: ObservableObject {
         for (key, value) in backup.preferences where Self.backupPreferences.contains(key) {
             UserDefaults.standard.set(value, forKey: key)
         }
+        // Heures de 0 à 23, rythme parmi les choix proposés
+        for (key, value) in backup.numbers ?? [:] where Self.backupNumbers.contains(key) {
+            let valid = key == NightSchedule.minutesKey ? NightSchedule.choices.contains(value) : (0..<24).contains(value)
+            if valid { UserDefaults.standard.set(value, forKey: key) }
+        }
+        for (key, value) in backup.lists ?? [:] where Self.backupLists.contains(key) {
+            UserDefaults.standard.set(Array(value.prefix(100)), forKey: key)
+        }
+        lastSSID = nil
+        scheduleRetry = .distantPast
         Hotkey.shared.update()
         message = nil
 
@@ -781,7 +818,7 @@ final class Model: ObservableObject {
     }
 
     /// Lance une commande ; renvoie son message d'erreur, ou nil si elle a réussi
-    private func execute(_ path: String, _ arguments: [String]) async -> String? {
+    func execute(_ path: String, _ arguments: [String]) async -> String? {
         let process = Process()
         let errors = Pipe()
         process.executableURL = URL(fileURLWithPath: path)
@@ -849,7 +886,7 @@ final class Model: ObservableObject {
     // MARK: État en direct
 
     /// Publie une valeur seulement si elle change : sinon toute l'interface se redessinerait
-    private func assign<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<Model, T>, _ value: T) {
+    func assign<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<Model, T>, _ value: T) {
         if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 
@@ -1105,8 +1142,13 @@ final class Model: ObservableObject {
     }
 
     /// Une seconde fenêtre affichée (graphique), 30 s sinon : les compteurs 64 bits
-    /// ne repartent pas de zéro entre deux relevés, rien n'est perdu
-    private var tickInterval: TimeInterval { live.visible ? 1 : 30 }
+    /// ne repartent pas de zéro entre deux relevés, rien n'est perdu.
+    /// 60 s en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'attend un changement de réseau.
+    private var tickInterval: TimeInterval {
+        if live.visible { return 1 }
+        let relaxed = ProcessInfo.processInfo.isLowPowerModeEnabled || (tunnelInterface == nil && !WiFiRules.on)
+        return relaxed ? 60 : 30
+    }
 
     /// La mesure ne dépend pas de la fenêtre : elle continue, plus espacée, quand elle est fermée
     private func startTicking() {
@@ -1116,7 +1158,7 @@ final class Model: ObservableObject {
             MainActor.assumeIsolated { self?.tick() }
         }
         // Laisse macOS regrouper les réveils du processeur
-        timer.tolerance = interval < 2 ? 0.2 : 5
+        timer.tolerance = interval < 2 ? 0.2 : interval / 6
         // .common : continue aussi pendant l'ouverture d'un menu ou un défilement
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -1154,6 +1196,7 @@ final class Model: ObservableObject {
             let seconds = now.timeIntervalSince(previous.time)
             moved = traffic(from: previous.bytes, to: bytes, seconds: seconds)
             if tunnelInterface == nil, !bytes.isEmpty { recordOffline(moved, seconds: seconds, at: now) }
+            if tunnelInterface != nil { noteTraffic(moved.0, seconds: seconds, at: now) }
             // Le graphique n'affiche que des points pris à une seconde d'écart
             if live.visible, seconds > 0, seconds <= 2 {
                 sample = Sample(id: tickCount, down: Double(moved.0) / seconds, up: Double(moved.1) / seconds)
@@ -1166,6 +1209,8 @@ final class Model: ObservableObject {
             lastSave = now
             saveOffline()
         }
+        // Rythme à adapter (VPN démarré ou arrêté, économie d'énergie)
+        if let timer, timer.timeInterval != tickInterval { startTicking() }
     }
 
     /// Relit l'état ; un changement de serveur demande la nouvelle adresse

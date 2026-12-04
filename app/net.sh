@@ -103,10 +103,11 @@ ipv6_reject_route() {
 
 # À appeler une fois le tunnel monté ; sans effet s'il transporte déjà l'IPv6
 block_ipv6() {
-  local net
+  local net routes
+  # Une seule lecture de la table (appelé chaque minute)
+  routes=$(netstat -rn -f inet6 2>/dev/null | awk '{ print $1 }')
   for net in ::/1 8000::/1; do
-    if netstat -rn -f inet6 2>/dev/null |
-      awk -v d="$net" '$1 == d { found = 1 } END { exit !found }'; then
+    if grep -qxF -- "$net" <<< "$routes"; then
       continue
     fi
     if route -q -n add -inet6 "$net" ::1 -reject >/dev/null 2>&1 && ipv6_reject_route "$net"; then
@@ -225,6 +226,30 @@ pause_active() {
   [ -n "$boot" ] && [ "$boot" = "$(boot_session)" ] || return 1
   now=$(date +%s)
   [ $((end - start)) -le "$PAUSE_MAX" ] && [ "$now" -ge "$start" ] && [ "$now" -lt "$end" ]
+}
+
+# Durée maximale d'un report de changement (s), renouvelé par l'application
+HOLD_MAX=1800
+
+# Vrai si l'application demande d'attendre avant le prochain changement de serveur
+# (appel ou gros téléchargement). Dans le doute, le report est fini.
+hold_active() {
+  local end="" boot="" now
+  { read -r end boot < "$SHARE/hold"; } 2>/dev/null || return 1
+  [[ "$end" =~ ^[1-9][0-9]{0,11}$ ]] || return 1
+  [ -n "$boot" ] && [ "$boot" = "$(boot_session)" ] || return 1
+  now=$(date +%s)
+  [ "$now" -lt "$end" ] && [ $((end - now)) -le "$HOLD_MAX" ]
+}
+
+# Relance rotate.sh tout de suite et remet son minuteur à zéro
+restart_rotation() {
+  launchctl bootout system/local.vpnrotate 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    launchctl bootstrap system "$PLIST" 2>/dev/null && return 0
+    sleep 0.5
+  done
+  return 1
 }
 
 # Lance rotate.sh, qui supprime le fichier de pause. Pendant une pause, son

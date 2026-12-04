@@ -276,4 +276,11 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   fi
   record_stats
   watch_tunnel
+  # Changement reporté puis report fini sans que l'application le lève (app quittée) :
+  # le changement a lieu maintenant
+  if [ -e "$SHARE/held" ] && ! hold_active; then
+    rm -f "$SHARE/held" "$SHARE/hold"
+    echo "$(date '+%F %T') fin du report, changement de serveur"
+    restart_rotation || echo "$(date '+%F %T') le changement reporté n'a pas pu être lancé"
+  fi
 fi

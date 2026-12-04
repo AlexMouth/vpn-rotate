@@ -38,7 +38,7 @@ enum SmartRotation {
 
 /// Une action faite toute seule par l'app, gardée dans l'historique de la carte Débit
 struct SmartEvent: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable { case slow, pause, remeasure }
+    enum Kind: String, Codable { case slow, pause, remeasure, hold }
     var id = UUID()
     var date: Date
     var kind: Kind
@@ -65,6 +65,7 @@ extension Model {
         guard let applied else { return false }
         return installed && !busy && paused == nil && !applied.single && !pending && !scriptsOutdated
             && interval > 0 && applied.selected.count >= 2 && speedStatus == nil && interface != nil
+            && holdReason == nil
     }
 
     /// Appelé régulièrement (voir automate)
@@ -126,8 +127,8 @@ extension Model {
         guard SmartRotation.preferFast, rotationIdle, let last = lastChange, fastSession != last else { return }
         let due = last.addingTimeInterval(interval)
         let left = due.timeIntervalSince(now)
-        // Le relevé tourne toutes les 30 s quand la fenêtre est fermée : une plage de 60 s ne peut pas être manquée
-        guard left > 20, left <= 80 else { return }
+        // Le relevé tourne toutes les 30 à 60 s quand la fenêtre est fermée : une plage de 80 s ne peut pas être manquée
+        guard left > 15, left <= 95 else { return }
         // Un changement de plage horaire arrive : les horaires s'en occupent
         if NightSchedule.on, let boundary = NightSchedule.nextBoundary(after: now), boundary <= due { return }
         guard let id = weightedNext() else { return }

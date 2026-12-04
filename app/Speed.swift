@@ -250,7 +250,7 @@ struct SpeedCard: View {
                 ForEach(events) { event in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: icon(event.kind))
-                            .foregroundStyle(event.kind == .remeasure ? Color.accentColor : .orange)
+                            .foregroundStyle(event.kind == .remeasure ? Color.accentColor : event.kind == .hold ? .teal : .orange)
                             .frame(width: 16)
                         Text(event.text).font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
@@ -353,6 +353,7 @@ struct SpeedCard: View {
         case .slow: "tortoise.fill"
         case .pause: "pause.circle.fill"
         case .remeasure: "arrow.clockwise.circle.fill"
+        case .hold: "hand.raised.fill"
         }
     }
 

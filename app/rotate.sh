@@ -83,6 +83,16 @@ if [ "$order" = fixed ] && [ ! -f "$DIR/next" ] && [ -z "$requested" ] && [ -n "
   exit 0
 fi
 
+# Appel ou gros téléchargement en cours, signalé par l'application : le changement
+# prévu attend. Un serveur muet ou un changement demandé passe avant.
+if [ -n "$session" ] && [ -z "$silent" ] && [ ! -f "$DIR/next" ] && hold_active; then
+  [ -e "$SHARE/held" ] || say "changement reporté : appel ou téléchargement en cours"
+  date +%s > "$SHARE/held"
+  chmod 644 "$SHARE/held"
+  exit 0
+fi
+rm -f "$SHARE/hold" "$SHARE/held"
+
 # Compte la fin de la session avant de couper
 record_stats || true
 

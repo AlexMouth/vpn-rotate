@@ -115,7 +115,7 @@ struct ControlPanel: View {
             Countdown(live: model.live, since: pause.start, interval: pause.end.timeIntervalSince(pause.start),
                       event: "Reprise du VPN", help: "Temps avant la reprise du VPN")
                 .scaleEffect(0.8).frame(width: 64, height: 64)
-        } else if model.installed, model.interval > 0, let last = model.lastChange {
+        } else if model.installed, model.interval > 0, model.holdReason == nil, let last = model.lastChange {
             Countdown(live: model.live, since: last,
                       interval: (model.nextChange ?? last.addingTimeInterval(model.interval)).timeIntervalSince(last))
                 .scaleEffect(0.8).frame(width: 64, height: 64)
@@ -384,7 +384,11 @@ private struct SessionFacts: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if model.state != .paused, !model.library.single, model.interval > 0, let next = model.nextChange {
+            if let reason = model.holdReason {
+                fact("hand.raised.fill", "Prochain serveur") {
+                    Text("reporté : \(reason.text)")
+                }
+            } else if model.state != .paused, !model.library.single, model.interval > 0, let next = model.nextChange {
                 fact("forward.fill", "Prochain serveur") {
                     Text(next, style: .time)
                 }
