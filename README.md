@@ -11,7 +11,7 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Adresse vérifiée après chaque changement de serveur : si le nouveau serveur sort avec la même adresse IP que le précédent, l'application le signale (« Inchangée ») et envoie une notification
 - Passage du Wi-Fi au câble (et inversement) : le VPN suit la connexion principale du Mac, vérifiée chaque minute. « Câble » ou « Wi-Fi » s'affiche pour la connexion utilisée par le VPN
 - Pause de 5, 15 ou 60 minutes : le VPN est coupé puis reprend automatiquement, en général dans la minute qui suit la fin. Pendant la pause, et jusqu'à la reprise, votre vraie adresse est visible et le blocage hors VPN est levé
-- Carte du monde : position actuelle et circuit des serveurs visités, avec cartes et commandes en Liquid Glass
+- Carte du monde en plein écran : position actuelle et circuit des serveurs visités. Un panneau à gauche regroupe l'état, les commandes et le menu ; la liste des serveurs s'y affiche et la carte montre leurs pays. Réglages, journal et statistiques s'ouvrent par-dessus la carte. Cartes et commandes en Liquid Glass
 - Débit en direct, statistiques par serveur et hors VPN, avec export CSV. Le détail heure par heure couvre environ les 90 derniers jours enregistrés ; les jours plus anciens sont gardés sous forme de totaux par jour
 - Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe (sauf pendant une pause). Les adresses des serveurs désignés par un nom sont gardées pour pouvoir se reconnecter
 - Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, et en option chaque changement de serveur (tant que l'application est ouverte)
