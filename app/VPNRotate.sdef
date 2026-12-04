@@ -25,5 +25,14 @@
       <cocoa class="VRLeaksCommand"/>
       <result type="text"/>
     </command>
+    <command name="connect to country" code="VPNrCtry" description="Se connecte à un serveur de ce pays (par exemple « Suisse » ou « CH »), puis renvoie ce qui a été fait.">
+      <cocoa class="VRCountryCommand"/>
+      <direct-parameter type="text" description="Nom ou code du pays."/>
+      <result type="text"/>
+    </command>
+    <command name="test speed" code="VPNrSped" description="Mesure le débit du serveur actuel et renvoie le résultat.">
+      <cocoa class="VRSpeedCommand"/>
+      <result type="text"/>
+    </command>
   </suite>
 </dictionary>

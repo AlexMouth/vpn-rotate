@@ -181,6 +181,7 @@ struct WiFiCard: View {
 /// Vérification des fuites
 struct LeakCard: View {
     @EnvironmentObject var model: Model
+    @AppStorage(LeakWatch.key) private var auto = true
 
     var body: some View {
         SettingsCard(symbol: "checkmark.shield.fill", color: .green, title: "Vérifier les fuites",
@@ -189,16 +190,15 @@ struct LeakCard: View {
                 Button {
                     Task { await model.checkLeaks() }
                 } label: {
-                    Label(model.checkingLeaks ? "Vérification…" : "Lancer la vérification",
+                    Label(model.checkingLeaks ? "Vérification…" : "Vérifier maintenant",
                           systemImage: "magnifyingglass")
                 }
                 .disabled(model.checkingLeaks)
                 if model.checkingLeaks { ProgressView().controlSize(.small) }
                 Spacer()
-                if let report = model.leakReport {
-                    Text(report.date.formatted(date: .omitted, time: .shortened))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Toggle("Après chaque changement de serveur", isOn: $auto)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .help("Vérifie tout seul à chaque nouveau serveur et vous prévient seulement en cas de problème.")
             }
             if let report = model.leakReport {
                 Divider()
@@ -207,6 +207,11 @@ struct LeakCard: View {
                       systemImage: report.problems == 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(report.problems == 0 ? .green : .orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .trailing) {
+                        Text(report.date.formatted(date: .omitted, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 ForEach(report.items) { item in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: item.ok == true ? "checkmark.circle.fill"
@@ -235,6 +240,8 @@ struct ShortcutsCard: View {
         ("Pause de 15 minutes", "pause vpn for 15"),
         ("État du VPN", "vpn status"),
         ("Vérifier les fuites", "check leaks"),
+        ("Se connecter en Suisse", "connect to country \"Suisse\""),
+        ("Mesurer le débit", "test speed"),
     ]
 
     var body: some View {
@@ -257,7 +264,7 @@ struct ShortcutsCard: View {
                 }
                 if command != examples.last?.1 { Divider() }
             }
-            Text("« État du VPN » et « Vérifier les fuites » renvoient un texte, à afficher ou à envoyer avec l'action suivante.")
+            Text("« État du VPN », « Vérifier les fuites », « Se connecter en Suisse » et « Mesurer le débit » renvoient un texte, à afficher ou à envoyer avec l'action suivante. Remplacez « Suisse » par le pays voulu, en français, en anglais ou en code (CH).")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

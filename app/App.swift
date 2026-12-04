@@ -1033,15 +1033,17 @@ struct ServersView: View {
     private func subtitle(_ server: Server) -> String {
         let country = countryCode(in: server.name).map(countryName)
         if model.library.single {
-            return [country, server.id == model.library.singleServer ? "Serveur choisi" : nil]
+            return [country, server.id == model.library.singleServer ? "Serveur choisi" : nil, speed(server)]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         let position = model.library.servers.filter(\.enabled).firstIndex { $0.id == server.id }
         let state: String
         if let position { state = model.library.random ? "Dans la rotation" : "N° \(position + 1) dans la rotation" }
         else { state = "Hors rotation" }
-        return [country, state].compactMap { $0 }.joined(separator: " · ")
+        return [country, state, speed(server)].compactMap { $0 }.joined(separator: " · ")
     }
+
+    private func speed(_ server: Server) -> String? { model.speeds[server.id].map { SpeedResult.text($0.mbps) } }
 
     /// Identifiant installé du serveur, seulement si la rotation correspond à la liste affichée
     private func activeID(_ server: Server) -> String? {
@@ -1158,6 +1160,7 @@ struct SettingsPage: View {
                 }
                 killSwitch
                 LeakCard()
+                SpeedCard()
                 WiFiCard()
                 notifications
                 menuBarCard

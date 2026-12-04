@@ -192,11 +192,15 @@ enum LeakProbe {
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { return nil }
+        var interface: String?
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            if parts.count == 2, parts[0] == "interface" { return parts[1] }
+            guard parts.count == 2 else { continue }
+            if parts[0] == "interface" { interface = parts[1] }
+            // Route impasse (la protection IPv6 de l'app en pose une) : rien ne sort par là
+            if parts[0] == "flags", parts[1].contains("REJECT") || parts[1].contains("BLACKHOLE") { return nil }
         }
-        return nil
+        return interface
     }
 
     /// Une adresse IPv6 publique quelconque, seulement pour savoir par où elle partirait
@@ -255,7 +259,7 @@ extension Model {
 
         let v6ok = ipv6 == nil || ipv6?.hasPrefix("utun") == true
         items.append(LeakItem(title: "IPv6",
-                              detail: ipv6 == nil ? "Aucune route IPv6 vers Internet : rien ne peut sortir par là."
+                              detail: ipv6 == nil ? "Bloqué : aucune route IPv6 ne mène à Internet, rien ne peut sortir par là."
                                   : v6ok ? "Passe par le tunnel."
                                   : "Peut sortir par \(ipv6!), hors du tunnel.",
                               ok: connected ? v6ok : nil))
@@ -284,6 +288,82 @@ extension Model {
         }
         if installed { return "VPN en cours de connexion." }
         return "VPN arrêté."
+    }
+}
+
+/// Vérification automatique après chaque changement de serveur
+enum LeakWatch {
+    static let key = "autoLeakCheck"
+    static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    /// Seuls ces points comptent pour l'alerte : le blocage est un choix des réglages
+    static let watched: Set<String> = ["Adresse publique", "Serveurs DNS", "IPv6"]
+}
+
+extension Model {
+    /// Appelée quand l'adresse d'une nouvelle session est connue
+    func autoCheckLeaks(session change: Date?) {
+        guard LeakWatch.on, let change, autoLeakSession != change, !checkingLeaks else { return }
+        autoLeakSession = change
+        Task { @MainActor in
+            // Laisse le temps aux DNS du tunnel de s'installer
+            try? await Task.sleep(for: .seconds(4))
+            guard self.session == change, self.paused == nil, !self.busy, !self.checkingLeaks else { return }
+            let report = await self.checkLeaks()
+            let problems = report.items.filter { $0.ok == false && LeakWatch.watched.contains($0.title) }
+            guard !problems.isEmpty, self.session == change, self.notifier.alerts else { return }
+            self.notifier.post("Fuite possible",
+                               problems.map { "\($0.title) : \($0.detail)" }.joined(separator: " "),
+                               id: "leak", sound: true)
+        }
+    }
+
+    /// Se connecte à un serveur de ce pays (code « CH » ou nom « Suisse » / « Switzerland »)
+    func connect(country asked: String) -> String {
+        guard let code = Self.regionCode(matching: asked) else {
+            return "Pays inconnu : \(asked)."
+        }
+        let label = countryName(code)
+        if currentName.flatMap(countryCode(in:)) == code, paused == nil {
+            return "Déjà connecté en \(label) (\(currentName ?? ""))."
+        }
+        // En rotation, un serveur déjà installé suffit : pas besoin de réappliquer
+        if installed, let applied, !applied.single, !pending, !scriptsOutdated {
+            let installedIDs = applied.selected.indices.map { String(format: "vpn%02d", $0 + 1) }
+            let matches = installedIDs.filter { (activeNames[$0]).flatMap(countryCode(in:)) == code }
+            if let id = matches.randomElement() {
+                changeNow(id)
+                return "Connexion à \(activeNames[id] ?? id) (\(label))."
+            }
+        }
+        let candidates = library.servers.filter { countryCode(in: $0.name) == code }
+        let best = candidates.filter(\.favorite).randomElement() ?? candidates.filter(\.enabled).randomElement()
+            ?? candidates.randomElement()
+        guard let server = best else { return "Aucun serveur en \(label) dans votre liste." }
+        connectOnly(server)
+        return "Connexion à \(server.name) (\(label)), en serveur unique."
+    }
+
+    /// Code pays à partir de ce qu'on a tapé, sans tenir compte des accents ni des majuscules
+    static func regionCode(matching text: String) -> String? {
+        let clean: (String) -> String = {
+            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let wanted = clean(text)
+        guard !wanted.isEmpty else { return nil }
+        let english = Locale(identifier: "en")
+        for region in Locale.Region.isoRegions {
+            let code = region.identifier
+            guard code.count == 2, code.allSatisfy(\.isLetter) else { continue }
+            if clean(code) == wanted || clean(countryName(code)) == wanted
+                || english.localizedString(forRegionCode: code).map(clean) == wanted {
+                return code
+            }
+        }
+        // Noms courants qui diffèrent un peu
+        let aliases = ["uk": "GB", "angleterre": "GB", "royaume uni": "GB", "usa": "US", "etats unis": "US",
+                       "us": "US", "hollande": "NL", "pays bas": "NL"]
+        return aliases[wanted.replacingOccurrences(of: "-", with: " ")]
     }
 }
 
@@ -356,6 +436,33 @@ final class VRLeaksCommand: NSScriptCommand {
             Task { @MainActor in
                 let report = await model.checkLeaks()
                 self.resumeExecution(withResult: report.text)
+            }
+            return nil
+        }
+    }
+}
+
+@objc(VRCountryCommand)
+final class VRCountryCommand: NSScriptCommand {
+    override func performDefaultImplementation() -> Any? {
+        let asked = (directParameter as? String) ?? ""
+        return MainActor.assumeIsolated {
+            guard let model = scriptModel() else { return "VPN Rotate n'est pas prêt." }
+            guard !model.busy else { return "Une action est déjà en cours, réessayez dans un instant." }
+            return model.connect(country: asked)
+        }
+    }
+}
+
+@objc(VRSpeedCommand)
+final class VRSpeedCommand: NSScriptCommand {
+    override func performDefaultImplementation() -> Any? {
+        MainActor.assumeIsolated {
+            guard let model = scriptModel() else { return "VPN Rotate n'est pas prêt." }
+            suspendExecution()
+            Task { @MainActor in
+                let text = await model.measureCurrentSpeed()
+                self.resumeExecution(withResult: text)
             }
             return nil
         }

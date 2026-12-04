@@ -310,6 +310,13 @@ final class Model: ObservableObject {
     var lastSSID: String?
     @Published var checkingLeaks = false
     @Published var leakReport: LeakReport?
+    /// Session déjà vérifiée automatiquement (une seule vérification par changement de serveur)
+    var autoLeakSession: Date?
+    /// Débit mesuré de chaque serveur
+    @Published var speeds: [UUID: SpeedResult] = SpeedResult.load()
+    /// Texte de progression du test de débit (nil : aucun test en cours)
+    @Published var speedStatus: String?
+    var speedTask: Task<Void, Never>?
     /// Taille du journal déjà lue : seules les lignes suivantes déclenchent une notification
     private var logOffset: Int?
     /// Plus aucun serveur joignable, jusqu'à la prochaine connexion
@@ -1328,6 +1335,7 @@ final class Model: ObservableObject {
             assign(\.ipChange, change)
             assign(\.ipError, false)
             compareAddress(info.ip, server: server, session: change)
+            if server != nil { autoCheckLeaks(session: change) }
             if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location {
                 serverLocations[name] = location
                 UserDefaults.standard.set(serverLocations, forKey: "serverLocations")
