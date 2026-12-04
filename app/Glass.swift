@@ -19,6 +19,17 @@ extension View {
         }
     }
 
+    /// Verre des grands panneaux collés au bord gauche de la fenêtre : la fenêtre arrondit
+    /// elle-même ce côté, et ses boutons tombent bien à l'intérieur du panneau
+    func panelGlass() -> some View {
+        glassPanel(sidePanelShape, shadow: 14)
+    }
+
+    /// Découpe à la forme des grands panneaux
+    func panelClip() -> some View {
+        clipShape(sidePanelShape)
+    }
+
     /// Regroupe des éléments de verre voisins : ils se fondent quand ils se rapprochent
     @ViewBuilder
     func glassGroup(spacing: CGFloat = 8) -> some View {
@@ -49,3 +60,7 @@ extension View {
         }
     }
 }
+
+/// Panneau latéral : arrondi seulement côté carte
+let sidePanelShape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 0,
+                                            bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)

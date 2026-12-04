@@ -1803,7 +1803,8 @@ struct RootView: View {
         ZStack(alignment: .topLeading) {
             DashboardView(leading: leading, serversOpen: serversOpen, preview: preview)
             panel
-                .padding(PanelWidth.margin)
+                // Collé à la fenêtre à gauche, en haut et en bas ; l'écart reste côté carte
+                .padding(.trailing, PanelWidth.margin)
                 // Le panneau monte sous les boutons de la fenêtre ; la carte, elle,
                 // garde les marges pour cadrer dans la zone libre
                 .ignoresSafeArea()
@@ -1842,8 +1843,8 @@ struct RootView: View {
             ServersView(preview: preview, add: { importing.value = true }, close: { page.value = .home })
                 .frame(width: PanelWidth.servers - PanelWidth.margin)
                 .frame(maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .glassPanel(RoundedRectangle(cornerRadius: 18, style: .continuous), shadow: 14)
+                .panelClip()
+                .panelGlass()
                 .transition(.move(edge: .leading).combined(with: .opacity))
         } else {
             ControlPanel(page: $page.value)

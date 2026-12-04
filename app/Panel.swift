@@ -64,11 +64,11 @@ struct ControlPanel: View {
             LinearGradient(stops: [.init(color: model.state.color.opacity(0.28), location: 0),
                                    .init(color: model.state.color.opacity(0), location: 0.35)],
                            startPoint: .top, endPoint: .bottom)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .panelClip()
                 .animation(.easeInOut(duration: 0.4), value: model.state)
                 .allowsHitTesting(false)
         }
-        .glassPanel(RoundedRectangle(cornerRadius: 18, style: .continuous), shadow: 14)
+        .panelGlass()
     }
 
     // MARK: État
