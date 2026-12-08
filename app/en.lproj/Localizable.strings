@@ -633,3 +633,9 @@
 "Icône en couleur" = "Colored icon";
 "Verte quand le VPN est connecté, rouge s'il est coupé, orange s'il est arrêté, violette en pause." = "Green when the VPN is connected, red if it is cut off, orange if it is stopped, purple when paused.";
 "En couleur seulement quand votre vraie adresse est visible : rouge si le VPN est coupé, orange s'il est arrêté, violette en pause." = "In color only when your real address is visible: red if the VPN is cut off, orange if it is stopped, purple when paused.";
+"Compte à rebours" = "Countdown";
+"Affiche à côté de l'icône le temps avant le prochain changement de serveur, par exemple « 12 min »." = "Shows the time until the next server switch next to the icon, for example “12 min”.";
+"< 1 min" = "< 1 min";
+"%lld min" = "%lld min";
+"%lld h %@" = "%lldh %@";
+"VPN Rotate : %@, prochain changement dans %@" = "VPN Rotate: %@, next switch in %@";

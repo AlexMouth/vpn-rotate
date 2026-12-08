@@ -196,7 +196,7 @@ extension Model {
         assign(\.holdReason, nil)
     }
 
-    /// Discret : pas de « busy », pas d'attente de 5 s, l'interface ne bouge pas
+    /// Discret : pas de « busy », pas d'attente du résultat, l'interface ne bouge pas
     private func requestHold(_ minutes: Int) {
         holdRequesting = true
         if minutes > 0 { holdUntil = Date().addingTimeInterval(TimeInterval(minutes * 60)) }

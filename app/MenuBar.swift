@@ -11,12 +11,36 @@ enum MenuBarSetting {
 /// avec l'option « Icône en couleur », aussi quand tout va bien.
 struct MenuBarLabel: View {
     static let colorKey = "menuBarColor"
+    static let countdownKey = "menuBarCountdown"
     @ObservedObject var state: Box<VPNState>
+    @ObservedObject var countdown: Box<String?>
     @AppStorage(MenuBarLabel.colorKey) private var allColored = false
+    @AppStorage(MenuBarLabel.countdownKey) private var showCountdown = false
 
     var body: some View {
-        Image(nsImage: Self.image(state.value, colored: allColored || state.value.exposed))
-            .accessibilityLabel("VPN Rotate : \(state.value.title)")
+        let icon = Image(nsImage: Self.image(state.value, colored: allColored || state.value.exposed))
+        if showCountdown, let text = countdown.value {
+            HStack(spacing: 4) {
+                icon
+                Text(text).monospacedDigit()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("VPN Rotate : \(state.value.title), prochain changement dans \(text)")
+        } else {
+            icon.accessibilityLabel("VPN Rotate : \(state.value.title)")
+        }
+    }
+
+    /// Temps restant avant le prochain changement, arrondi à la minute supérieure :
+    /// « 12 min », « 1 h 05 », « < 1 min ». Rien si l'heure est déjà passée
+    /// depuis plus d'une minute (Mac en veille, changement en cours)
+    static func countdownText(until next: Date, now: Date = Date()) -> String? {
+        let seconds = next.timeIntervalSince(now)
+        guard seconds > -60 else { return nil }
+        if seconds <= 60 { return String(localized: "< 1 min") }
+        let minutes = Int((seconds / 60).rounded(.up))
+        if minutes < 60 { return String(localized: "\(minutes) min") }
+        return String(localized: "\(minutes / 60) h \(String(format: "%02d", minutes % 60))")
     }
 
     /// Image modèle (monochrome) : macOS l'adapte au fond de la barre.
@@ -40,21 +64,47 @@ struct MenuBarLabel: View {
 final class Models: ObservableObject {
     let model = Model()
     let menuState: Box<VPNState>
+    /// Texte du compte à rebours de la barre des menus, nil s'il n'y a rien à compter
+    let countdown = Box<String?>(nil)
     private var watch: Any?
+    private var tick: Timer?
 
     init() {
         menuState = Box(model.state)
+        updateCountdown()
+        // Le texte change à la minute : un relevé toutes les 10 s suffit
+        let tick = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateCountdown() }
+        }
+        tick.tolerance = 2
+        RunLoop.main.add(tick, forMode: .common)
+        self.tick = tick
         Hotkey.shared.action = { [weak model] in model?.hotkeyPressed() }
         Hotkey.shared.update()
         watch = model.objectWillChange.sink { [weak self] _ in
             // Après coup : objectWillChange part avant la modification
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, self.menuState.value != self.model.state else { return }
+                    guard let self else { return }
+                    self.updateCountdown()
+                    guard self.menuState.value != self.model.state else { return }
                     self.menuState.value = self.model.state
                 }
             }
         }
+    }
+
+    /// Mêmes conditions que « Prochain serveur » dans la fenêtre. Calculé même
+    /// réglage éteint (c'est léger) pour s'afficher dès qu'on l'allume. Ne publie que
+    /// si le texte change, pour ne pas redessiner la barre des menus pour rien.
+    private func updateCountdown() {
+        var text: String?
+        if model.currentID != nil,
+           model.state != .paused, model.holdReason == nil, !model.library.single,
+           model.interval > 0, let next = model.nextChange {
+            text = MenuBarLabel.countdownText(until: next)
+        }
+        if countdown.value != text { countdown.value = text }
     }
 }
 

@@ -535,7 +535,7 @@ final class Model: ObservableObject {
         var numbers: [String: Int]?
         var lists: [String: [String]]?
     }
-    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key, MenuBarLabel.colorKey,
+    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey,
@@ -879,12 +879,31 @@ final class Model: ObservableObject {
         ])
     }
 
+    /// Suit l'état toutes les demi-secondes au lieu d'attendre un temps fixe :
+    /// « Connecté » s'affiche dès que le serveur répond
+    private func waitForResult(of command: String, since started: Date) async {
+        // Pause, arrêt, désinstallation : control.sh a fini quand il rend la main
+        guard command == "apply" || command == "now" else { return refresh() }
+        // Un serveur peut mettre jusqu'à 15 s à répondre ; au-delà, le suivi
+        // régulier de l'app prend le relais
+        let deadline = Date().addingTimeInterval(20)
+        while true {
+            refresh()
+            if let lastChange, currentID != nil, lastChange >= started { return }
+            if let waiting, waiting.since >= started { return }
+            if Date() >= deadline { return }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
     private func run(_ arguments: [String], success: @escaping () -> Void = {},
                      always: @escaping () -> Void = {}) {
         // Le tunnel va peut-être changer : une mesure en cours serait faussée
         cancelMeasurement()
         busy = true
         message = nil
+        // À la seconde près, comme l'heure écrite par rotate.sh
+        let started = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         Task {
             var failure: String?
             if needsInstall { failure = await install() }
@@ -896,8 +915,7 @@ final class Model: ObservableObject {
                 message = failure
             } else {
                 success()
-                try? await Task.sleep(for: .seconds(5))
-                refresh()
+                await waitForResult(of: arguments.first ?? "", since: started)
                 await fetchIP()
             }
             always()

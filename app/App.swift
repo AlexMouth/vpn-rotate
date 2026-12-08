@@ -1142,6 +1142,7 @@ struct SettingsPage: View {
     @AppStorage(WeeklySummary.key) private var weeklySummary = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @AppStorage(MenuBarLabel.colorKey) private var menuBarColor = false
+    @AppStorage(MenuBarLabel.countdownKey) private var menuBarCountdown = false
     @AppStorage(Hotkey.key) private var hotkeyOn = false
     @ObservedObject private var hotkey = Hotkey.shared
     @StateObject private var loginItem = LoginItem()
@@ -1376,6 +1377,16 @@ struct SettingsPage: View {
                         Text(menuBarColor
                              ? "Verte quand le VPN est connecté, rouge s'il est coupé, orange s'il est arrêté, violette en pause."
                              : "En couleur seulement quand votre vraie adresse est visible : rouge si le VPN est coupé, orange s'il est arrêté, violette en pause.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                Divider()
+                Toggle(isOn: $menuBarCountdown) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Compte à rebours")
+                        Text("Affiche à côté de l'icône le temps avant le prochain changement de serveur, par exemple « 12 min ».")
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1956,7 +1967,7 @@ struct RotationApp: App {
         MenuBarExtra(isInserted: $menuBar) {
             MenuBarMenu(model: model, updater: updater)
         } label: {
-            MenuBarLabel(state: models.menuState)
+            MenuBarLabel(state: models.menuState, countdown: models.countdown)
         }
         .menuBarExtraStyle(.menu)
     }
