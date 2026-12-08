@@ -67,6 +67,16 @@ extension Model {
         smartRotation(now)
         weeklySummary(now)
         followDataCap(now)
+        followPower()
+        monthlyReport(now)
+    }
+
+    /// Branché ou débranché : le rythme du mode batterie est réappliqué sans attendre
+    private func followPower() {
+        guard BatteryMode.on else { BatteryMode.lastBattery = nil; return }
+        let battery = BatteryMode.onBattery
+        if let last = BatteryMode.lastBattery, last != battery { scheduleRetry = .distantPast }
+        BatteryMode.lastBattery = battery
     }
 
     /// Réapplique les réglages déjà en place quand le rythme voulu change (début ou fin de plage)
@@ -75,7 +85,7 @@ extension Model {
         // Pas pendant un appel ou un téléchargement : appliquer reconnecterait
         guard installed, !busy, paused == nil, !pending, !scriptsOutdated, holdReason == nil,
               let applied, !applied.single, interval > 0 else { return }
-        let wanted = NightSchedule.seconds(dayMinutes: applied.minutes, at: now)
+        let wanted = Pace.seconds(dayMinutes: applied.minutes, at: now)
         guard Int(interval) != wanted, now.timeIntervalSince(scheduleRetry) >= 600 else { return }
         scheduleRetry = now
         apply()

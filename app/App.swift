@@ -685,7 +685,7 @@ struct ServersView: View {
                 ContentUnavailableView {
                     Label("Aucun serveur", systemImage: "square.and.arrow.down")
                 } description: {
-                    Text("Glissez ici les fichiers WireGuard .conf de votre fournisseur VPN, ou choisissez-les.")
+                    Text("Glissez ici les fichiers WireGuard .conf de votre fournisseur VPN (ou une archive .zip), ou choisissez-les.")
                 } actions: {
                     Button("Ajouter des fichiers .conf", action: add).buttonStyle(.borderedProminent)
                 }
@@ -709,7 +709,7 @@ struct ServersView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            model.add(urls)
+            model.addFiles(urls.filter(\.isFileURL))
             return true
         } isTargeted: { dropping.value = $0 }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1380,6 +1380,7 @@ struct SettingsPage: View {
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
     @AppStorage(Notifier.upcomingKey) private var notifyUpcoming = false
     @AppStorage(WeeklySummary.key) private var weeklySummary = true
+    @AppStorage(MonthlyReport.key) private var monthlyReport = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @AppStorage(MenuBarLabel.colorKey) private var menuBarColor = false
     @AppStorage(MenuBarLabel.countdownKey) private var menuBarCountdown = false
@@ -1405,6 +1406,7 @@ struct SettingsPage: View {
                     frequency
                     order
                     ScheduleCard()
+                    if BatteryMode.hasBattery { BatteryCard() }
                 }
                 killSwitch
                 LeakCard()
@@ -1597,7 +1599,10 @@ struct SettingsPage: View {
             Divider()
             notifyToggle($weeklySummary, "Résumé de la semaine",
                          "Le dimanche soir : données passées par le VPN, serveur le plus rapide, actions automatiques.")
-            if model.notificationsDenied && (notifyAlerts || notifyChanges || notifyUpcoming || weeklySummary) {
+            Divider()
+            notifyToggle($monthlyReport, "Bilan du mois",
+                         "Au début du mois : données, temps connecté, pays les plus utilisés, meilleur serveur selon la note.")
+            if model.notificationsDenied && (notifyAlerts || notifyChanges || notifyUpcoming || weeklySummary || monthlyReport) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text("macOS bloque les notifications de VPN Rotate.").font(.callout)
@@ -2116,6 +2121,8 @@ struct RootView: View {
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @StateObject private var page = Box(Page.home)
     @StateObject private var importing = Box(false)
+    @StateObject private var dropping = Box(false)
+    @StateObject private var welcome = Box(false)
     @StateObject private var preview = MapPreview()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -2143,19 +2150,36 @@ struct RootView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     .zIndex(3)
             }
+            if dropping.value {
+                DropHint().ignoresSafeArea().transition(.opacity).zIndex(4)
+            }
         }
+        .animation(.easeOut(duration: 0.15), value: dropping.value)
+        // Fichiers glissés sur la fenêtre : ajoutés, puis la liste des serveurs s'ouvre
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty else { return false }
+            model.addFiles(files)
+            page.value = .servers
+            return true
+        } isTargeted: { dropping.value = $0 }
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.3), value: page.value)
         .environmentObject(model)
         .frame(minWidth: 900, minHeight: 640)
         .background { shortcuts }
         .fileImporter(isPresented: $importing.value,
-                      allowedContentTypes: [UTType(filenameExtension: "conf") ?? .data],
+                      allowedContentTypes: ServerFiles.types,
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { model.add(urls) }
+            if case .success(let urls) = result { model.addFiles(urls) }
         }
         .onChange(of: serversOpen) { if !serversOpen { preview.country = nil } }
         // Tâche à part : elle continue si la fenêtre se referme aussitôt (ouverture à la connexion au Mac)
         .onAppear { Task { await model.fetchIP() } }
+        // Premier lancement : le guide, une seule fois
+        .onAppear { if Welcome.shouldShow(model) { welcome.value = true } }
+        .sheet(isPresented: $welcome.value) {
+            WelcomeView(close: { welcome.value = false }).environmentObject(model)
+        }
         // Fenêtre ouverte : icône dans le Dock. Fermée : seulement la barre des menus
         .onAppear { NSApp.setActivationPolicy(.regular) }
         .onDisappear { if menuBar { NSApp.setActivationPolicy(.accessory) } }

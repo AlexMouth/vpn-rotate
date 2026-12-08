@@ -28,7 +28,7 @@ private let receivedColor = adaptive(0x2A78D6, 0x3987E5)
 private let sentColor = adaptive(0xEB6834, 0xD95926)
 private let timeColor = adaptive(0x6250D6, 0x9085E9)
 
-private extension View {
+extension View {
     func statCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -281,6 +281,7 @@ struct StatsPage: View {
                     timeChart(report)
                     if coverage.value != .offline { serverCard(report) }
                     detailCard(report)
+                    if coverage.value != .offline && !model.ipLog.isEmpty { IPLogCard() }
                     HStack(alignment: .top, spacing: 16) {
                         Text(footer(since: earliest, hourly: hourly))
                             .font(.callout).foregroundStyle(.secondary)

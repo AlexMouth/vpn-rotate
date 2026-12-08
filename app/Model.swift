@@ -291,6 +291,8 @@ final class Model: ObservableObject {
     @Published private(set) var offline: [HistoryEntry] = []
     @Published var ip: IPInfo?
     @Published var ipError = false
+    /// Adresses visibles avec le VPN, la plus récente d'abord
+    @Published var ipLog: [IPLogEntry] = IPLog.load()
     /// Session pendant laquelle l'adresse affichée a été relevée (nil : hors VPN).
     /// Pas l'identifiant du serveur : un serveur unique s'appelle toujours vpn01.
     @Published private(set) var ipChange: Date?
@@ -629,13 +631,13 @@ final class Model: ObservableObject {
     }
     private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
-                                            QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
+                                            QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key, MonthlyReport.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey, SmartRotation.countryKey,
                                             LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey,
-                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key, DataCap.onKey]
+                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key, DataCap.onKey, BatteryMode.onKey]
     private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey,
                                         WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey,
-                                        ServerSort.key, ServerGrouping.key, DataCap.gigabytesKey]
+                                        ServerSort.key, ServerGrouping.key, DataCap.gigabytesKey, BatteryMode.factorKey]
     private static let backupLists = [WiFiRules.trustedKey, AppRules.holdKey, AppRules.pauseKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
@@ -730,6 +732,7 @@ final class Model: ObservableObject {
             case ServerSort.key: ServerSort(rawValue: value) != nil
             case ServerGrouping.key: value == -1 || ServerGrouping(rawValue: value) != nil
             case DataCap.gigabytesKey: DataCap.range.contains(value)
+            case BatteryMode.factorKey: BatteryMode.choices.contains(value)
             default: (0..<24).contains(value)
             }
             if valid { UserDefaults.standard.set(value, forKey: key) }
@@ -873,7 +876,7 @@ final class Model: ObservableObject {
         }
         let snapshot = library
         let order = snapshot.single ? "fixed" : snapshot.random ? "random" : "sequential"
-        run(["apply", stage.path, String(NightSchedule.seconds(dayMinutes: snapshot.minutes)), order,
+        run(["apply", stage.path, String(Pace.seconds(dayMinutes: snapshot.minutes)), order,
              snapshot.killSwitch ? "on" : "off"]) {
             self.applied = snapshot
             self.write(snapshot, to: "applied.json")
@@ -1560,6 +1563,7 @@ final class Model: ObservableObject {
             assign(\.ipChange, change)
             assign(\.ipError, false)
             compareAddress(info.ip, server: server, session: change)
+            if let server { recordIP(info, server: activeNames[server] ?? server) }
             if server != nil { autoCheckLeaks(session: change) }
             if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location {
                 serverLocations[name] = location
