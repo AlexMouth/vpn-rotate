@@ -185,7 +185,7 @@ struct LeakCard: View {
 
     var body: some View {
         SettingsCard(symbol: "checkmark.shield.fill", color: .green, title: "Vérifier les fuites",
-                     subtitle: "Adresse visible, serveurs DNS, IPv6 et blocage. Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service.") {
+                     subtitle: "Adresse visible, serveurs DNS, IPv6 et blocage, vérifiés sur ce Mac. Le test DNS par Internet, lui, passe par le service bash.ws, seulement quand vous cliquez dessus.") {
             HStack {
                 Button {
                     Task { await model.checkLeaks() }
@@ -194,6 +194,13 @@ struct LeakCard: View {
                           systemImage: "magnifyingglass")
                 }
                 .disabled(model.checkingLeaks)
+                Button {
+                    Task { await model.checkLeaksOnline() }
+                } label: {
+                    Label("Test DNS par Internet", systemImage: "globe")
+                }
+                .disabled(model.checkingLeaks)
+                .help("Demande quelques noms inventés au service bash.ws, qui dit quels serveurs DNS sont venus les chercher. Fuite si l'un d'eux appartient à votre opérateur habituel.")
                 if model.checkingLeaks { ProgressView().controlSize(.small) }
                 Spacer()
                 Toggle("Après chaque changement de serveur", isOn: $auto)
@@ -306,12 +313,14 @@ struct LeakBadge: View {
                 Spacer()
                 Button("Vérifier à nouveau") { Task { await model.checkLeaks() } }
                     .disabled(model.checkingLeaks)
+                Button("Test DNS par Internet") { Task { await model.checkLeaksOnline() } }
+                    .disabled(model.checkingLeaks)
             }
             if let report {
                 Divider()
                 LeakItemsList(items: report.items)
             }
-            Text("Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service.")
+            Text("Vérifié sur ce Mac. Seul le test DNS par Internet passe par le service bash.ws.")
                 .font(.caption).foregroundStyle(.tertiary)
         }
         .padding(16)

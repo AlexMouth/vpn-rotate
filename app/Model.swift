@@ -1576,6 +1576,7 @@ final class Model: ObservableObject {
             // Adresse sans VPN, pour la vérification des fuites
             if !wasInstalled, !installed, !busy, server == nil, tunnelInterface == nil {
                 UserDefaults.standard.set(info.ip, forKey: "homeIP")
+                if let org = info.org { UserDefaults.standard.set(org, forKey: DNSTest.homeOrgKey) }
             }
         } catch {
             guard server == currentID, change == self.session else { return }

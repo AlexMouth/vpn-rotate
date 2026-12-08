@@ -78,7 +78,7 @@
 "Adresse IP indisponible" = "IP address unavailable";
 "Adresse introuvable, ou impossible à joindre avec cette connexion" = "Address not found, or unreachable with this connection";
 "Adresse publique" = "Public address";
-"Adresse visible, serveurs DNS, IPv6 et blocage. Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service." = "Visible address, DNS servers, IPv6 and blocking. Everything is checked on this Mac, nothing is sent to a new service.";
+"Adresse visible, serveurs DNS, IPv6 et blocage, vérifiés sur ce Mac. Le test DNS par Internet, lui, passe par le service bash.ws, seulement quand vous cliquez dessus." = "Visible address, DNS servers, IPv6 and blocking, checked on this Mac. The online DNS test goes through the bash.ws service, only when you click it.";
 "Affichage" = "Display";
 "Afficher" = "Show";
 "Afficher dans la barre des menus" = "Show in the menu bar";
@@ -693,7 +693,7 @@
 "Vérifier à nouveau" = "Check again";
 "Voir le détail de la dernière vérification" = "See the details of the last check";
 "Vérifier que votre adresse et vos serveurs DNS ne sortent pas hors du VPN" = "Check that your address and DNS servers don't leak outside the VPN";
-"Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service." = "Everything is checked on this Mac, nothing is sent to a new service.";
+"Vérifié sur ce Mac. Seul le test DNS par Internet passe par le service bash.ws." = "Checked on this Mac. Only the online DNS test goes through the bash.ws service.";
 "Un serveur ne répond plus" = "A server no longer responds";
 "%lld serveurs ne répondent plus" = "%lld servers no longer respond";
 "1 serveur ne répond plus" = "1 server no longer responds";
@@ -798,3 +798,14 @@
 "Passer le guide" = "Skip the guide";
 "Continuer" = "Continue";
 "Retour" = "Back";
+
+/* Test DNS par Internet */
+"Test DNS par Internet" = "Online DNS test";
+"Demande quelques noms inventés au service bash.ws, qui dit quels serveurs DNS sont venus les chercher. Fuite si l'un d'eux appartient à votre opérateur habituel." = "Asks the bash.ws service for a few made-up names; it reports which DNS servers came to look them up. Leak if one belongs to your usual provider.";
+"DNS vus par Internet" = "DNS seen from the Internet";
+"Le service de test (bash.ws) n'a pas répondu." = "The test service (bash.ws) did not respond.";
+"Aucun serveur DNS n'a été vu." = "No DNS server was seen.";
+"opérateur inconnu" = "unknown provider";
+"Votre opérateur habituel voit vos demandes : %@." = "Your usual provider sees your lookups: %@.";
+"Aucun ne vient de votre opérateur habituel : %@." = "None comes from your usual provider: %@.";
+"%@. Opérateur sans VPN pas encore connu pour comparer." = "%@. Provider without VPN not known yet to compare.";
