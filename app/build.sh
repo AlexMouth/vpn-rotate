@@ -7,7 +7,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Optimisé pour la taille : modules compilés ensemble, code inutilisé et symboles retirés
 xcrun swiftc -parse-as-library -Osize -wmo -Xlinker -dead_strip -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
-  app/App.swift app/Model.swift app/History.swift app/Stats.swift app/Circuit.swift app/WorldMap.swift app/Notifier.swift app/MenuBar.swift app/Glass.swift app/Updater.swift app/Uplink.swift app/LoginItem.swift app/Latency.swift app/Groups.swift app/Kinds.swift app/Health.swift app/Hotkey.swift app/Panel.swift app/Automation.swift app/AutomationSettings.swift app/Speed.swift app/Smart.swift app/Quiet.swift app/Weekly.swift app/Apps.swift app/SpeedChart.swift -o "$APP/Contents/MacOS/VPNRotation"
+  app/App.swift app/Model.swift app/History.swift app/Stats.swift app/Circuit.swift app/WorldMap.swift app/Notifier.swift app/MenuBar.swift app/Glass.swift app/Updater.swift app/Uplink.swift app/LoginItem.swift app/Latency.swift app/Groups.swift app/Kinds.swift app/Health.swift app/Hotkey.swift app/Panel.swift app/Automation.swift app/AutomationSettings.swift app/Speed.swift app/Smart.swift app/Quiet.swift app/Weekly.swift app/Apps.swift app/SpeedChart.swift app/Score.swift app/DataCap.swift app/Profiles.swift -o "$APP/Contents/MacOS/VPNRotation"
 xcrun strip -rSTx "$APP/Contents/MacOS/VPNRotation" 2>/dev/null
 cp app/AppIcon.icns app/countries.bin app/VPNRotate.sdef "$APP/Contents/Resources/"
 # Textes de l'interface : français (langue du code) et anglais
@@ -57,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleIdentifier</key><string>local.vpnrotate.app</string>
   <key>CFBundleExecutable</key><string>VPNRotation</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.25</string>
+  <key>CFBundleShortVersionString</key><string>2.26</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>VPNRotate.sdef</string>

@@ -109,7 +109,7 @@ extension Model {
             if SmartRotation.idleSeconds < 30 { cancelSpeedTest() }
             return
         }
-        guard SmartRotation.weekly, canTestAllSpeeds, speedStatus == nil, speedTask == nil, interface != nil,
+        guard SmartRotation.weekly, keepUntil == nil, canTestAllSpeeds, speedStatus == nil, speedTask == nil, interface != nil,
               // Une tentative au plus toutes les 6 heures (serveur injoignable, retour devant le Mac…)
               now.timeIntervalSince(autoSpeedAttempt) >= 6 * 3600 else { return }
         let age = now.timeIntervalSince(oldestSpeed)

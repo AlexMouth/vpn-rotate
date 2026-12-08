@@ -244,6 +244,9 @@ struct ControlPanel: View {
                     }
                 } label: { Label("Aller sur", systemImage: "list.bullet") }
                     .help("Choisir le prochain serveur")
+                Menu { KeepChoices(model: model) } label: { Label("Garder", systemImage: "pin.fill") }
+                    .disabled(!model.canKeep && model.keepUntil == nil)
+                    .help("Rester sur ce serveur un moment ; la rotation reprend toute seule")
             }
             Menu { PauseChoices(model: model) } label: { Label("Pause", systemImage: "pause.fill") }
                 .disabled(!model.canPause)

@@ -129,6 +129,7 @@ struct MenuBarMenu: View {
                 + (model.sameIP ? String(localized: " · inchangée") : ""))
         }
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
+        if DataCap.on { Text("Données ce mois : \(dataSize(model.monthUsage)) sur \(dataSize(DataCap.limit))") }
         if model.state == .paused, let text = model.resumeText { Text(text) }
         if let reason = model.holdReason {
             Text("Changement reporté : \(reason.text)")
@@ -149,7 +150,26 @@ struct MenuBarMenu: View {
                 }
             }
             .disabled(!model.installed || model.busy || servers.isEmpty)
+            Menu("Garder ce serveur") { KeepChoices(model: model) }
+                .disabled(!model.canKeep && model.keepUntil == nil)
         }
+        Menu("Aller dans un pays") {
+            let inRotation = Set(servers.compactMap { countryCode(in: $0.name) })
+            let all = Set(model.library.servers.compactMap { countryCode(in: $0.name) })
+            let sortedCodes: (Set<String>) -> [String] = { $0.sorted { countryName($0) < countryName($1) } }
+            if !inRotation.isEmpty {
+                Section("Dans la rotation") {
+                    ForEach(sortedCodes(inRotation), id: \.self) { code in countryButton(code) }
+                }
+            }
+            let others = all.subtracting(inRotation)
+            if !others.isEmpty {
+                Section("Hors rotation (serveur unique)") {
+                    ForEach(sortedCodes(others), id: \.self) { code in countryButton(code) }
+                }
+            }
+        }
+        .disabled(model.busy || !model.hasWireGuard || model.library.servers.allSatisfy { countryCode(in: $0.name) == nil })
         // Tous les serveurs de la liste, même hors rotation
         Menu(model.library.single ? "Se connecter à" : "Rester sur un serveur") {
             FavoritesFirst(items: model.library.servers, id: \.id, favorite: \.favorite) { server in
@@ -161,6 +181,13 @@ struct MenuBarMenu: View {
         .disabled(model.busy || !model.hasWireGuard || model.library.servers.isEmpty)
 
         Divider()
+
+        if !model.profiles.isEmpty {
+            Menu(model.currentProfile.map { String(localized: "Profil : \($0.name)") } ?? String(localized: "Profil")) {
+                ProfileChoices(model: model)
+            }
+            .disabled(model.busy)
+        }
 
         if model.installed {
             Menu("Mettre en pause") { PauseChoices(model: model) }.disabled(!model.canPause)
@@ -180,6 +207,13 @@ struct MenuBarMenu: View {
         if model.state == .connected, let name = model.currentName { return String(localized: "Connecté : \(name)") }
         if model.state == .waiting, let name = model.tunnelName { return String(localized: "En attente de connexion : \(name)") }
         return model.state.title
+    }
+
+    /// Un pays : passe sur un de ses serveurs, dans la rotation si possible
+    private func countryButton(_ code: String) -> some View {
+        Toggle("\(flag(code)) \(countryName(code))", isOn: Binding(
+            get: { model.state == .connected && model.currentName.flatMap(countryCode(in:)) == code },
+            set: { _ in _ = model.connect(country: code) }))
     }
 
     /// Serveurs de la rotation installée, dans l'ordre de la liste

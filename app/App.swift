@@ -870,7 +870,7 @@ struct ServersView: View {
                 let sections = visible.sections(grouping)
                 ForEach(sections, id: \.self) { section in
                     let members = visible.sorted(visible.members(section), by: sort,
-                                                 latencies: model.latencies, names: names)
+                                                 latencies: model.latencies, names: names, scores: scores)
                     Section {
                         ForEach(members) { row($0, fastest: best.contains($0.id), movable: false) }
                     } header: {
@@ -881,7 +881,7 @@ struct ServersView: View {
                 }
             } else {
                 Section {
-                    ForEach(groups.sorted(shown, by: sort, latencies: model.latencies, names: names)) {
+                    ForEach(groups.sorted(shown, by: sort, latencies: model.latencies, names: names, scores: scores)) {
                         row($0, fastest: best.contains($0.id), movable: movable)
                     }
                         .onMove(perform: movable ? { model.library.servers.move(fromOffsets: $0, toOffset: $1) } : nil)
@@ -911,6 +911,7 @@ struct ServersView: View {
     private var groups: ServerGroups { ServerGroups(model.library.servers, frozen: frozen.value) }
 
     private var sort: ServerSort { ServerSort(rawValue: sortValue) ?? .rotation }
+    private var scores: [UUID: Double] { model.scores }
     private var grouping: ServerGrouping { ServerGrouping(rawValue: groupingValue) ?? (byCountry ? .country : .none) }
 
     private func footer(movable: Bool) -> some View {
@@ -1118,6 +1119,7 @@ struct ServersView: View {
                 }
             }
             Spacer()
+            if let score = scores[server.id] { ScoreLabel(score: score) }
             if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
             if connected {
                 Label("Connecté", systemImage: VPNState.connected.symbol)
@@ -1398,6 +1400,7 @@ struct SettingsPage: View {
         ScrollView {
             VStack(spacing: 16) {
                 mode
+                ProfilesCard()
                 if !model.library.single {
                     frequency
                     order
@@ -1406,6 +1409,7 @@ struct SettingsPage: View {
                 killSwitch
                 LeakCard()
                 SpeedCard()
+                DataCapCard()
                 QuietCard()
                 AppsCard()
                 WiFiCard()

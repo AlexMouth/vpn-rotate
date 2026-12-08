@@ -37,7 +37,7 @@ enum ServerGroup: Hashable {
 
 /// Ordre d'affichage des serveurs. La rotation garde toujours son propre ordre.
 enum ServerSort: Int, CaseIterable, Identifiable {
-    case rotation, name, country, latency, provider
+    case rotation, name, country, latency, provider, score
 
     static let key = "serverSort"
     var id: Self { self }
@@ -48,6 +48,7 @@ enum ServerSort: Int, CaseIterable, Identifiable {
         case .country: String(localized: "Pays")
         case .latency: String(localized: "Temps de réponse")
         case .provider: String(localized: "Fournisseur")
+        case .score: String(localized: "Note")
         }
     }
 }
@@ -153,7 +154,7 @@ struct ServerGroups {
     /// Ordre d'affichage. À égalité, l'ordre de la rotation est gardé.
     /// `names` : noms à garder pendant qu'un nom est modifié, pour que la ligne ne bouge pas
     func sorted(_ list: [Server], by sort: ServerSort, latencies: [UUID: Latency],
-                names: [UUID: String] = [:]) -> [Server] {
+                names: [UUID: String] = [:], scores: [UUID: Double] = [:]) -> [Server] {
         guard sort != .rotation else { return list }
         func text(_ server: Server) -> String {
             switch sort {
@@ -172,7 +173,11 @@ struct ServerGroups {
             }
         }
         return list.enumerated().sorted { a, b in
-            if sort == .latency {
+            if sort == .score {
+                // Les mieux notés d'abord, les serveurs sans note à la fin
+                let (x, y) = (scores[a.element.id] ?? -1, scores[b.element.id] ?? -1)
+                if x != y { return x > y }
+            } else if sort == .latency {
                 let (x, y) = (latency(a.element), latency(b.element))
                 if x != y { return x < y }
             } else {

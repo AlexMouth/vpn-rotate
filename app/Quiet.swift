@@ -27,10 +27,62 @@ enum QuietTimes {
     static let lead: TimeInterval = 240
 }
 
+/// « Garder ce serveur » pendant un moment, puis la rotation reprend
+enum KeepServer {
+    static let key = "keepServerUntil"
+    /// Au plus jusqu'au lendemain soir
+    static let maxDuration: TimeInterval = 36 * 3600
+
+    static func load() -> Date? {
+        guard let date = UserDefaults.standard.object(forKey: key) as? Date, date > Date() else { return nil }
+        return min(date, Date().addingTimeInterval(maxDuration))
+    }
+    static func save(_ date: Date?) {
+        if let date { UserDefaults.standard.set(date, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    /// Choix proposés : 1 h, 3 h, jusqu'à demain 8 h
+    static func tomorrowMorning(from now: Date = Date()) -> Date {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? now.addingTimeInterval(12 * 3600)
+    }
+
+    /// « à 15:30 » aujourd'hui, « à demain 08:00 » sinon
+    static func untilText(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        return Calendar.current.isDateInToday(date) ? String(localized: "à \(time)") : String(localized: "à demain \(time)")
+    }
+}
+
+/// Menu « Garder ce serveur » (barre des menus et fenêtre)
+struct KeepChoices: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        if let until = model.keepUntil {
+            Text("Gardé jusqu'\(KeepServer.untilText(until))")
+            Button("Reprendre la rotation") { model.stopKeeping() }
+            Divider()
+        }
+        Button("1 heure") { model.keepServer(until: Date().addingTimeInterval(3600)) }
+        Button("3 heures") { model.keepServer(until: Date().addingTimeInterval(3 * 3600)) }
+        Button("Jusqu'à demain matin") { model.keepServer(until: KeepServer.tomorrowMorning()) }
+    }
+}
+
 enum QuietReason: Equatable {
-    case call, download, app(String), snoozed
+    case call, download, app(String), snoozed, kept(Date)
+    /// Demandé par l'utilisateur : pas de limite de durée, pas d'attente de l'approche du changement
+    var asked: Bool {
+        switch self {
+        case .snoozed, .kept: true
+        default: false
+        }
+    }
     var text: String {
         switch self {
+        case .kept(let until): String(localized: "serveur gardé jusqu'\(KeepServer.untilText(until))")
         case .snoozed: String(localized: "à votre demande")
         case .call: String(localized: "appel en cours")
         case .download: String(localized: "téléchargement en cours")
@@ -41,6 +93,7 @@ enum QuietReason: Equatable {
     var limit: TimeInterval {
         switch self {
         case .snoozed: TimeInterval(Notifier.snoozeMinutes * 60 + 120)
+        case .kept: KeepServer.maxDuration
         case .call: QuietTimes.maxCall
         case .download: QuietTimes.maxDownload
         case .app: QuietTimes.maxApp
@@ -150,7 +203,10 @@ extension Model {
         }
         var reason: QuietReason?
         if let until = snoozeUntil, now >= until { snoozeUntil = nil }
-        if snoozeUntil != nil {
+        if let until = keepUntil, now >= until { keepUntil = nil }
+        if let until = keepUntil {
+            reason = .kept(until)
+        } else if snoozeUntil != nil {
             reason = .snoozed
         } else if QuietTimes.calls, CallDetector.inCall {
             reason = .call
@@ -160,12 +216,12 @@ extension Model {
             reason = .download
         }
         // Report trop long : le changement se fait, puis plus de report tant que ça continue
-        if let reason, reason != .snoozed, let started = holdStarted,
+        if let reason, !reason.asked, let started = holdStarted,
            now.timeIntervalSince(started) >= reason.limit {
             holdExhausted = true
         }
         if reason == nil { holdExhausted = false }
-        if holdExhausted, reason != .snoozed { reason = nil }
+        if holdExhausted, reason?.asked != true { reason = nil }
 
         guard let reason else {
             if holdUntil != nil { releaseHold() }
@@ -173,7 +229,7 @@ extension Model {
         }
         if holdUntil == nil {
             // Rien à reporter tant que le changement prévu est loin
-            guard reason == .snoozed || nextChange.map({ $0.timeIntervalSince(now) <= QuietTimes.lead }) == true
+            guard reason.asked || nextChange.map({ $0.timeIntervalSince(now) <= QuietTimes.lead }) == true
             else { return }
             holdStarted = now
         }
@@ -212,6 +268,28 @@ extension Model {
         holdLogged = true
         followQuietTimes(Date())
     }
+
+    /// « Garder ce serveur » : aucun changement prévu ni automatique avant cette heure
+    func keepServer(until: Date) {
+        guard holdable else { return }
+        keepUntil = until
+        snoozeUntil = nil
+        log(.hold, String(localized: "Serveur gardé jusqu'\(KeepServer.untilText(until))."))
+        holdLogged = true
+        // Un report déjà posé pour une autre raison prend la nouvelle
+        if holdUntil != nil { holdUntil = .distantPast }
+        followQuietTimes(Date())
+    }
+
+    /// La rotation reprend : le changement prévu se fait s'il est déjà dépassé
+    func stopKeeping() {
+        guard keepUntil != nil else { return }
+        keepUntil = nil
+        followQuietTimes(Date())
+    }
+
+    /// La rotation peut être gardée sur le serveur actuel
+    var canKeep: Bool { holdable && !busy }
 
     /// Fin de l'appel ou du téléchargement : le changement reporté se fait tout de suite
     private func releaseHold() {

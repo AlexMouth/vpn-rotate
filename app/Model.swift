@@ -343,6 +343,9 @@ final class Model: ObservableObject {
     var holdStarted: Date?
     /// Report demandé depuis la notification, jusqu'à cette heure
     var snoozeUntil: Date?
+    /// « Garder ce serveur » jusqu'à cette heure (gardé si l'app redémarre)
+    @Published var profiles: [Profile] = Profile.load() { didSet { if profiles != oldValue { Profile.save(profiles) } } }
+    @Published var keepUntil: Date? = KeepServer.load() { didSet { if keepUntil != oldValue { KeepServer.save(keepUntil) } } }
     /// Changement déjà annoncé (par l'heure du dernier changement)
     var upcomingWarned: Date?
     var holdExhausted = false
@@ -621,16 +624,18 @@ final class Model: ObservableObject {
         /// Ajoutés en 2.19 : absents des sauvegardes plus anciennes
         var numbers: [String: Int]?
         var lists: [String: [String]]?
+        /// Ajouté en 2.26
+        var profiles: [Profile]?
     }
     private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey, SmartRotation.countryKey,
                                             LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey,
-                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key]
+                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key, DataCap.onKey]
     private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey,
                                         WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey,
-                                        ServerSort.key, ServerGrouping.key]
+                                        ServerSort.key, ServerGrouping.key, DataCap.gigabytesKey]
     private static let backupLists = [WiFiRules.trustedKey, AppRules.holdKey, AppRules.pauseKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
@@ -659,7 +664,7 @@ final class Model: ObservableObject {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences,
-                                                    numbers: numbers, lists: lists))
+                                                    numbers: numbers, lists: lists, profiles: profiles))
             try data.write(to: url, options: .atomic)
             // Contient les clés des serveurs : lisible seulement par vous
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -724,6 +729,7 @@ final class Model: ObservableObject {
             case Hotkey.modifiersKey: Hotkey.validModifiers(value)
             case ServerSort.key: ServerSort(rawValue: value) != nil
             case ServerGrouping.key: value == -1 || ServerGrouping(rawValue: value) != nil
+            case DataCap.gigabytesKey: DataCap.range.contains(value)
             default: (0..<24).contains(value)
             }
             if valid { UserDefaults.standard.set(value, forKey: key) }
@@ -731,6 +737,14 @@ final class Model: ObservableObject {
         for (key, value) in backup.lists ?? [:] where Self.backupLists.contains(key) {
             let kept = key == WiFiRules.trustedKey ? Array(value.prefix(100)) : Array(value.filter(AppRules.valid).prefix(AppRules.limit))
             UserDefaults.standard.set(kept, forKey: key)
+        }
+        if let saved = backup.profiles {
+            profiles = Array(saved.prefix(Profile.limit)).map { profile in
+                var kept = profile
+                kept.name = Profile.clean(profile.name)
+                kept.minutes = min(1440, max(1, profile.minutes))
+                return kept
+            }.filter { !$0.name.isEmpty }
         }
         lastSSID = nil
         scheduleRetry = .distantPast
@@ -887,11 +901,14 @@ final class Model: ObservableObject {
         new.single = true
         new.singleServer = server.id
         library = new
+        keepUntil = nil
         apply()
     }
 
     /// Serveur suivant ou choisi ; en serveur unique, reconnecte le même. Met aussi fin à une pause.
     func changeNow(_ id: String? = nil) {
+        // Changer de serveur met fin à « Garder ce serveur »
+        keepUntil = nil
         // Après une mise à jour, les réglages doivent d'abord être réappliqués
         if scriptsOutdated { apply() } else { run(["now"] + (id.map { [$0] } ?? [])) }
     }
@@ -906,7 +923,10 @@ final class Model: ObservableObject {
     }
     /// Coupe le VPN et le blocage, puis le VPN reprend tout seul. Remplace une pause en cours.
     func pause(minutes: Int) { run(["pause", "\(minutes)"]) }
-    func stop() { run(["stop"]) }
+    func stop() {
+        keepUntil = nil
+        run(["stop"])
+    }
 
     func uninstall() {
         run(["uninstall"], always: {

@@ -66,6 +66,7 @@ extension Model {
         followSchedule(now)
         smartRotation(now)
         weeklySummary(now)
+        followDataCap(now)
     }
 
     /// Réapplique les réglages déjà en place quand le rythme voulu change (début ou fin de plage)
