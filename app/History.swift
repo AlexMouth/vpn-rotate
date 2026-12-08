@@ -81,7 +81,7 @@ enum History {
     static func csv(_ list: [HistoryEntry], names: [String: String], timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        var lines = [String(localized: "Date;Heure;Détail;Décalage;Serveur;Temps (s);Reçu (octets);Envoyé (octets)")]
+        var lines = [String(localized: "Date;Heure;Détail;Décalage;Serveur;Pays;Temps (s);Reçu (octets);Envoyé (octets)")]
         let rows = list.map { (entry: $0, name: names[$0.server] ?? String(localized: "Serveur retiré")) }
             .sorted { $0.entry.hour != $1.entry.hour ? $0.entry.hour < $1.entry.hour : $0.name < $1.name }
         for (entry, name) in rows {
@@ -94,6 +94,7 @@ enum History {
                 // « UTC » devant : « +01:00 » seul serait lu comme un calcul
                 String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 60, abs(offset) % 60),
                 quoted(name),
+                entry.server == offlineID ? "" : quoted(countryCode(in: name).map(countryName) ?? ""),
                 String(format: "%.0f", entry.seconds),
                 String(entry.received),
                 String(entry.sent)

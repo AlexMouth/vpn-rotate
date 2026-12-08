@@ -212,21 +212,110 @@ struct LeakCard: View {
                         Text(report.date.formatted(date: .omitted, time: .shortened))
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                ForEach(report.items) { item in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: item.ok == true ? "checkmark.circle.fill"
-                              : item.ok == false ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                            .foregroundStyle(item.ok == true ? .green : item.ok == false ? .orange : .secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).font(.callout.weight(.medium))
-                            Text(item.detail).font(.caption).foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
+                LeakItemsList(items: report.items)
             }
         }
+    }
+}
+
+/// Détail d'une vérification, point par point
+struct LeakItemsList: View {
+    let items: [LeakItem]
+
+    var body: some View {
+        ForEach(items) { item in
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: item.ok == true ? "checkmark.circle.fill"
+                      : item.ok == false ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                    .foregroundStyle(item.ok == true ? .green : item.ok == false ? .orange : .secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title).font(.callout.weight(.medium))
+                    Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Bouclier sur la carte : l'état des fuites d'un coup d'œil, vérifié en un clic
+struct LeakBadge: View {
+    @EnvironmentObject var model: Model
+    @StateObject private var open = Box(false)
+
+    /// Le dernier résultat ne vaut que pour le serveur actuel
+    private var report: LeakReport? {
+        guard let report = model.leakReport else { return nil }
+        if let session = model.session, report.date < session { return nil }
+        return report
+    }
+
+    var body: some View {
+        Button {
+            if report == nil, !model.checkingLeaks {
+                Task {
+                    await model.checkLeaks()
+                    open.value = true
+                }
+            } else {
+                open.value.toggle()
+            }
+        } label: {
+            label.font(.callout.weight(.medium))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous), interactive: true)
+        .help(report == nil ? "Vérifier que votre adresse et vos serveurs DNS ne sortent pas hors du VPN"
+              : "Voir le détail de la dernière vérification")
+        .popover(isPresented: $open.value, arrowEdge: .top) { details }
+    }
+
+    @ViewBuilder private var label: some View {
+        if model.checkingLeaks {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Vérification…")
+            }
+        } else if let report {
+            if report.problems == 0 {
+                Label("Protégé", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
+            } else {
+                Label(report.problems == 1 ? "1 problème" : "\(report.problems) problèmes",
+                      systemImage: "exclamationmark.shield.fill").foregroundStyle(.orange)
+            }
+        } else {
+            Label("Vérifier les fuites", systemImage: "shield")
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                if let report {
+                    Text(report.problems == 0 ? "Aucune fuite détectée."
+                         : report.problems == 1 ? "1 problème détecté." : "\(report.problems) problèmes détectés.")
+                        .font(.headline)
+                    Text(report.date.formatted(date: .omitted, time: .shortened))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Vérifier les fuites").font(.headline)
+                }
+                Spacer()
+                Button("Vérifier à nouveau") { Task { await model.checkLeaks() } }
+                    .disabled(model.checkingLeaks)
+            }
+            if let report {
+                Divider()
+                LeakItemsList(items: report.items)
+            }
+            Text("Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service.")
+                .font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(16)
+        .frame(width: 360)
     }
 }
 

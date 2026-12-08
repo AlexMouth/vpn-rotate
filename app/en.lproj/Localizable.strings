@@ -201,7 +201,7 @@
 "Dans l'ordre" = "In order";
 "Dans la rotation" = "In the rotation";
 "Date" = "Date";
-"Date;Heure;Détail;Décalage;Serveur;Temps (s);Reçu (octets);Envoyé (octets)" = "Date;Time;Detail;Offset;Server;Duration (s);Received (bytes);Sent (bytes)";
+"Date;Heure;Détail;Décalage;Serveur;Pays;Temps (s);Reçu (octets);Envoyé (octets)" = "Date;Time;Detail;Offset;Server;Country;Duration (s);Received (bytes);Sent (bytes)";
 "De" = "From";
 "De %lld h à %lld h : %@. Le reste du temps : toutes les %lld min." = "From %lld h to %lld h: %@. The rest of the time: every %lld min.";
 "Depuis la connexion · %@" = "Since connecting · %@";
@@ -685,3 +685,22 @@
 "Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vos fichiers d'origine ne sont pas touchés." = "One copy of each server is kept (the favorite, otherwise the one in the rotation). Your original files are not touched.";
 "%lld serveurs en double" = "%lld duplicate servers";
 "à votre demande" = "at your request";
+
+/* v2.25 : bouclier anti-fuite, serveurs qui ne répondent plus */
+"1 problème" = "1 issue";
+"%lld problèmes" = "%lld issues";
+"Protégé" = "Protected";
+"Vérifier à nouveau" = "Check again";
+"Voir le détail de la dernière vérification" = "See the details of the last check";
+"Vérifier que votre adresse et vos serveurs DNS ne sortent pas hors du VPN" = "Check that your address and DNS servers don't leak outside the VPN";
+"Tout est vérifié sur ce Mac, rien n'est envoyé à un nouveau service." = "Everything is checked on this Mac, nothing is sent to a new service.";
+"Un serveur ne répond plus" = "A server no longer responds";
+"%lld serveurs ne répondent plus" = "%lld servers no longer respond";
+"1 serveur ne répond plus" = "1 server no longer responds";
+"%@ : aucune réponse depuis deux jours. Vous pouvez le sortir de la rotation dans la page Serveurs." = "%@: no response for two days. You can take it out of the rotation on the Servers page.";
+"Aucune connexion réussie depuis au moins deux jours, alors que les autres serveurs répondaient. Leur fichier est peut-être périmé." = "No successful connection for at least two days, while the other servers responded. Their file may be outdated.";
+"Ils restent dans la liste : vous pourrez les remettre dans la rotation à tout moment" = "They stay in the list: you can put them back in the rotation at any time";
+"Ne répond plus depuis le %@" = "Not responding since %@";
+"Oublier les échecs" = "Forget failures";
+"Sortir de la rotation" = "Take out of rotation";
+"%lld échecs d'affilée, sans aucune connexion réussie entre deux. Le fichier est peut-être périmé : téléchargez-en un nouveau chez votre fournisseur." = "%lld failures in a row, with no successful connection in between. The file may be outdated: download a new one from your provider.";

@@ -355,6 +355,7 @@ struct DashboardView: View {
                     .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Spacer()
                     if !showCircuit { heatLegend }
+                    LeakBadge()
                 }
                 if showCircuit {
                     CircuitCard(circuit: circuit, running: model.installed, current: model.currentName,
@@ -841,6 +842,10 @@ struct ServersView: View {
             if !twins.isEmpty {
                 Section { twinsBanner(twins.count) }
             }
+            let dead = model.deadInRotation
+            if !dead.isEmpty, !model.library.single {
+                Section { deadBanner(dead.count) }
+            }
             if let date = model.latencyDate {
                 Section { summary(fastest, date) }
             }
@@ -1100,6 +1105,12 @@ struct ServersView: View {
                         .font(.caption).foregroundStyle(.orange)
                         .help("Même serveur qu'un autre de la liste : vous pouvez retirer celui-ci")
                 }
+                if let failures = model.failures[server.id], failures.dead {
+                    Label("Ne répond plus depuis le \(failures.since.formatted(date: .abbreviated, time: .omitted))",
+                          systemImage: "bolt.horizontal.circle")
+                        .font(.caption).foregroundStyle(.red)
+                        .help("\(failures.count) échecs d'affilée, sans aucune connexion réussie entre deux. Le fichier est peut-être périmé : téléchargez-en un nouveau chez votre fournisseur.")
+                }
                 if let id, let until = model.benched[id], until > .now {
                     Label("Mis de côté jusqu'\(benchedTime(until))", systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -1167,6 +1178,9 @@ struct ServersView: View {
                 }
             }
             Button("Deviner fournisseur et type") { model.redescribe(server.id) }
+            if model.failures[server.id] != nil {
+                Button("Oublier les échecs") { model.forgetFailures(server) }
+            }
             Divider()
             Button("Retirer de l'application…", role: .destructive) { removal.value = server }
         }
@@ -1200,6 +1214,23 @@ struct ServersView: View {
     private func benchedTime(_ date: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         return Calendar.current.isDateInToday(date) ? String(localized: "à \(time)") : String(localized: "à demain \(time)")
+    }
+
+    private func deadBanner(_ count: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bolt.horizontal.circle").font(.title3).foregroundStyle(.red)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(count == 1 ? "1 serveur ne répond plus" : "\(count) serveurs ne répondent plus")
+                    .font(.body.weight(.semibold))
+                Text("Aucune connexion réussie depuis au moins deux jours, alors que les autres serveurs répondaient. Leur fichier est peut-être périmé.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Sortir de la rotation") { model.benchDeadServers() }
+                .help("Ils restent dans la liste : vous pourrez les remettre dans la rotation à tout moment")
+        }
     }
 
     private func twinsBanner(_ count: Int) -> some View {

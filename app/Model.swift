@@ -274,6 +274,10 @@ final class Model: ObservableObject {
     @Published var activeNames: [String: String] = [:]
     /// Serveurs mis de côté après des pannes répétées, avec la fin de la mise à l'écart
     @Published var benched: [String: Date] = [:]
+    /// Échecs d'affilée de chaque serveur, pour repérer ceux qui ne répondent plus
+    @Published var failures: [UUID: ServerFailures] = ServerFailures.load()
+    /// Serveurs injoignables depuis la dernière connexion réussie, pas encore comptés
+    var unconfirmedFailures: [String] = []
     @Published var log: [String] = []
     @Published var stats: [ServerStat] = []
     /// Secondes passées dans chaque pays de sortie ces 7 derniers jours, pour colorer la carte
@@ -1152,6 +1156,7 @@ final class Model: ObservableObject {
         let alerts = notifier.alerts
         if line.hasPrefix("connecté : ") {
             let name = String(line.dropFirst("connecté : ".count))
+            noteConnected(name)
             let announced = recoveredAt.map { Date().timeIntervalSince($0) < 120 } ?? false
             recoveredAt = nil
             if failed || unanswered || downNotified {
@@ -1168,12 +1173,14 @@ final class Model: ObservableObject {
             downSince = nil
         } else if line.hasPrefix("serveur injoignable : ") {
             let name = String(line.dropFirst("serveur injoignable : ".count))
+            noteUnreachable(name)
             // Serveur unique : l'échec qui suit suffit
             if alerts, interval > 0 {
                 notifier.post(String(localized: "Serveur injoignable"), String(localized: "\(name) ne répond pas : passage au serveur suivant."),
                               id: "unreachable-\(name)")
             }
         } else if line.hasPrefix("ÉCHEC : aucun serveur joignable") {
+            forgetUnconfirmedFailures()
             let single = interval == 0
             // Serveur unique : un nouvel essai chaque minute, une seule alerte
             let repeated = single && failed
@@ -1190,6 +1197,7 @@ final class Model: ObservableObject {
             // Chaque serveur muet prend une vingtaine de secondes : la recherche n'est pas une coupure
             downSince = nil
         } else if line.hasPrefix("ÉCHEC : aucune réponse") {
+            forgetUnconfirmedFailures()
             // failed reste faux : si ce tunnel disparaît à son tour, il faut le signaler
             failed = false
             unanswered = true
