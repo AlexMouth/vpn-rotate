@@ -28,9 +28,10 @@ enum QuietTimes {
 }
 
 enum QuietReason: Equatable {
-    case call, download, app(String)
+    case call, download, app(String), snoozed
     var text: String {
         switch self {
+        case .snoozed: String(localized: "à votre demande")
         case .call: String(localized: "appel en cours")
         case .download: String(localized: "téléchargement en cours")
         case .app(let name): String(localized: "\(name) ouverte")
@@ -39,6 +40,7 @@ enum QuietReason: Equatable {
     /// Au-delà, le changement se fait quand même
     var limit: TimeInterval {
         switch self {
+        case .snoozed: TimeInterval(Notifier.snoozeMinutes * 60 + 120)
         case .call: QuietTimes.maxCall
         case .download: QuietTimes.maxDownload
         case .app: QuietTimes.maxApp
@@ -147,7 +149,10 @@ extension Model {
             return
         }
         var reason: QuietReason?
-        if QuietTimes.calls, CallDetector.inCall {
+        if let until = snoozeUntil, now >= until { snoozeUntil = nil }
+        if snoozeUntil != nil {
+            reason = .snoozed
+        } else if QuietTimes.calls, CallDetector.inCall {
             reason = .call
         } else if AppRules.holdOn, let name = AppRules.runningName(AppRules.holdApps) {
             reason = .app(name)
@@ -155,12 +160,12 @@ extension Model {
             reason = .download
         }
         // Report trop long : le changement se fait, puis plus de report tant que ça continue
-        if let reason, let started = holdStarted,
+        if let reason, reason != .snoozed, let started = holdStarted,
            now.timeIntervalSince(started) >= reason.limit {
             holdExhausted = true
         }
         if reason == nil { holdExhausted = false }
-        if holdExhausted { reason = nil }
+        if holdExhausted, reason != .snoozed { reason = nil }
 
         guard let reason else {
             if holdUntil != nil { releaseHold() }
@@ -168,7 +173,8 @@ extension Model {
         }
         if holdUntil == nil {
             // Rien à reporter tant que le changement prévu est loin
-            guard let next = nextChange, next.timeIntervalSince(now) <= QuietTimes.lead else { return }
+            guard reason == .snoozed || nextChange.map({ $0.timeIntervalSince(now) <= QuietTimes.lead }) == true
+            else { return }
             holdStarted = now
         }
         assign(\.holdReason, reason)
@@ -179,6 +185,32 @@ extension Model {
             holdLogged = true
             log(.hold, String(localized: "Changement de serveur reporté : \(reason.text)."))
         }
+    }
+
+    /// Deux minutes avant le changement prévu : notification avec un bouton « Reporter »
+    func warnBeforeChange(_ now: Date) {
+        guard notifier.upcoming, holdable, holdReason == nil, !holdRequesting,
+              let last = lastChange, upcomingWarned != last, let next = nextChange else { return }
+        let left = next.timeIntervalSince(now)
+        // Avant le choix du serveur rapide (95 s avant) ; relevés espacés de 60 s au plus
+        guard left > 95, left <= 180 else { return }
+        // Un changement de plage horaire ne se reporte pas
+        if NightSchedule.on, let boundary = NightSchedule.nextBoundary(after: now), boundary <= next { return }
+        upcomingWarned = last
+        let minutes = max(1, Int((left / 60).rounded()))
+        notifier.post(String(localized: "Changement de serveur dans \(minutes) min"),
+                      String(localized: "La connexion sera coupée quelques secondes."),
+                      id: Notifier.upcomingCategory, category: Notifier.upcomingCategory)
+    }
+
+    /// Bouton « Reporter » de la notification : le changement prévu attend
+    func snooze() {
+        guard holdable else { return }
+        snoozeUntil = Date().addingTimeInterval(TimeInterval(Notifier.snoozeMinutes * 60))
+        notifier.withdraw(id: Notifier.upcomingCategory)
+        log(.hold, String(localized: "Changement de serveur reporté de \(Notifier.snoozeMinutes) minutes."))
+        holdLogged = true
+        followQuietTimes(Date())
     }
 
     /// Fin de l'appel ou du téléchargement : le changement reporté se fait tout de suite

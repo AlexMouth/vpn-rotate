@@ -204,6 +204,8 @@ private final class CountryShapes {
 private let ocean = Color(red: 0.06, green: 0.07, blue: 0.11)
 private let landColor = Color(red: 0.16, green: 0.17, blue: 0.23)
 private let borderColor = Color(red: 0.27, green: 0.29, blue: 0.37)
+/// Pays où le VPN est passé : plus foncé, plus de temps
+let heatColor = Color(red: 0.55, green: 0.45, blue: 1.0)
 
 // MARK: - Caméra
 
@@ -344,17 +346,20 @@ struct WorldMap<Overlay: View>: View {
     /// Pays survolé dans la liste des serveurs, surligné à part
     let preview: String?
     let lines: [MapLine]
+    /// Pays teintés selon le temps passé, de 0 à 1
+    let heat: [String: Double]
     /// Recentrer : rangé avec le zoom quand il y a de quoi recentrer
     let recenter: (() -> Void)?
     let overlay: (MapProjection) -> Overlay
 
     init(controller: WorldMapController, highlight: String?, preview: String? = nil, lines: [MapLine],
-         recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
+         heat: [String: Double] = [:], recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
         self.controller = controller
         camera = controller.camera
         self.highlight = highlight
         self.preview = preview
         self.lines = lines
+        self.heat = heat
         self.recenter = recenter
         self.overlay = overlay
     }
@@ -364,7 +369,7 @@ struct WorldMap<Overlay: View>: View {
             let free = controller.free
             ZStack(alignment: .topLeading) {
                 WorldCanvas(camera: camera.value, center: CGPoint(x: free.midX, y: free.midY),
-                            highlight: highlight, preview: preview, lines: lines, overlay: overlay)
+                            highlight: highlight, preview: preview, lines: lines, heat: heat, overlay: overlay)
                 zoomButtons.fixedSize()
                     .position(x: free.maxX - 26, y: free.minY + (recenter == nil ? 48 : 64))
             }
@@ -457,6 +462,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     let highlight: String?
     let preview: String?
     let lines: [MapLine]
+    let heat: [String: Double]
     let overlay: (MapProjection) -> Overlay
 
     var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
@@ -467,7 +473,8 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     var body: some View {
         ZStack {
             // Redessiné seulement quand la carte change, pas à chaque mise à jour de l'accueil
-            MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lines: lines).equatable()
+            MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lines: lines,
+                     heat: heat).equatable()
             overlay(MapProjection(camera: camera, center: center))
         }
     }
@@ -479,10 +486,12 @@ private struct MapLayer: View, Equatable {
     let highlight: String?
     let preview: String?
     let lines: [MapLine]
+    let heat: [String: Double]
 
     var body: some View {
         let camera = camera, center = center
         let shapes = CountryShapes.shared
+        let heated = heat.compactMap { code, value in shapes.path(code).map { ($0, value) } }
         let highlighted = highlight.flatMap(shapes.path)
         let previewed = preview == highlight ? nil : preview.flatMap(shapes.path)
         let traced = lines.map { ($0, $0.path) }
@@ -505,6 +514,9 @@ private struct MapLayer: View, Equatable {
                 for tile in shapes.tiles where tile.box.intersects(visible) {
                     c.fill(tile.path, with: .color(landColor))
                     c.stroke(tile.path, with: .color(borderColor), lineWidth: 0.6 / s)
+                }
+                for (path, value) in heated where path.boundingRect.intersects(visible) {
+                    c.fill(path, with: .color(heatColor.opacity(0.18 + 0.5 * value)))
                 }
                 if let highlighted, highlighted.boundingRect.intersects(visible) {
                     c.fill(highlighted, with: .color(VPNState.connected.color.opacity(0.4)))

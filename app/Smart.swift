@@ -8,6 +8,9 @@ enum SmartRotation {
     static let fastKey = "preferFast"
     static var switchWhenSlow: Bool { UserDefaults.standard.object(forKey: slowKey) as? Bool ?? true }
     static var preferFast: Bool { UserDefaults.standard.object(forKey: fastKey) as? Bool ?? true }
+    /// En ordre aléatoire, jamais deux fois de suite le même pays de sortie (s'il y a le choix)
+    static let countryKey = "differentCountry"
+    static var differentCountry: Bool { UserDefaults.standard.object(forKey: countryKey) as? Bool ?? true }
 
     /// En dessous, le serveur est jugé trop lent
     static let slowMbps = 3.0
@@ -124,7 +127,7 @@ extension Model {
     /// Juste avant le changement prévu, l'app choisit elle-même le serveur suivant,
     /// au hasard mais en proportion de son débit mesuré
     private func preferFastServers(_ now: Date) {
-        guard SmartRotation.preferFast, rotationIdle, let last = lastChange, fastSession != last else { return }
+        guard SmartRotation.preferFast || SmartRotation.differentCountry, rotationIdle, let last = lastChange, fastSession != last else { return }
         let due = last.addingTimeInterval(interval)
         let left = due.timeIntervalSince(now)
         // Le relevé tourne toutes les 30 à 60 s quand la fenêtre est fermée : une plage de 80 s ne peut pas être manquée
@@ -136,21 +139,31 @@ extension Model {
         changeNow(id)
     }
 
-    /// Serveur suivant tiré au sort, chacun avec une chance proportionnelle à son débit.
-    /// nil si moins de 2 serveurs ont été mesurés : la rotation habituelle s'applique.
+    /// Serveur suivant tiré au sort, chacun avec une chance proportionnelle à son débit,
+    /// et si possible dans un autre pays que le serveur actuel (en ordre aléatoire).
+    /// nil quand l'app n'a rien à choisir : la rotation habituelle s'applique.
     func weightedNext(random: Double = Double.random(in: 0..<1)) -> String? {
         guard let applied else { return nil }
         let entries = applied.selected.enumerated().map {
-            (id: String(format: "vpn%02d", $0.offset + 1), mbps: speeds[$0.element.id]?.mbps)
+            (id: String(format: "vpn%02d", $0.offset + 1), mbps: speeds[$0.element.id]?.mbps,
+             country: countryCode(in: $0.element.name))
         }
         let measured = entries.compactMap(\.mbps).sorted()
-        guard measured.count >= 2 else { return nil }
-        // Un serveur pas encore mesuré compte comme un serveur moyen
-        let typical = measured[measured.count / 2]
+        let weighted = SmartRotation.preferFast && measured.count >= 2
         let others = entries.filter { $0.id != currentID }
         let available = others.filter { (benched[$0.id] ?? .distantPast) <= Date() }
-        let pool = available.isEmpty ? others : available
-        let weights = pool.map { max($0.mbps ?? typical, 0.5) }
+        var pool = available.isEmpty ? others : available
+        // Pas deux fois de suite le même pays, s'il reste un autre pays possible
+        var avoided = false
+        if SmartRotation.differentCountry, applied.random,
+           let here = entries.first(where: { $0.id == currentID })?.country {
+            let elsewhere = pool.filter { $0.country != here }
+            if !elsewhere.isEmpty, elsewhere.count < pool.count { pool = elsewhere; avoided = true }
+        }
+        guard weighted || avoided, !pool.isEmpty else { return nil }
+        // Un serveur pas encore mesuré compte comme un serveur moyen
+        let typical = measured.isEmpty ? 1 : measured[measured.count / 2]
+        let weights = pool.map { weighted ? max($0.mbps ?? typical, 0.5) : 1 }
         let total = weights.reduce(0, +)
         guard total > 0 else { return pool.first?.id }
         var target = random * total
@@ -202,7 +215,7 @@ extension Model {
                 return
             }
             self.slowSwitches.append(Date())
-            let next = SmartRotation.preferFast ? self.weightedNext() : nil
+            let next = self.weightedNext()
             self.changeNow(next)
             self.log(.slow, "\(name) à \(speed) → \(next.flatMap(self.serverName) ?? String(localized: "serveur suivant"))")
             if self.notifier.alerts {

@@ -308,6 +308,7 @@ struct DashboardView: View {
             : link.map { [MapLine(id: "home", points: $0, color: VPNState.connected.color, width: 3, dash: [2, 8])] } ?? []
         let canRecenter = serversOpen || showCircuit || coordinate != nil
         return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines,
+                        heat: serversOpen || showCircuit ? [:] : heat,
                         recenter: canRecenter ? recenter : nil) { project in
             if serversOpen {
                 ForEach(serverCountries, id: \.self) { code in
@@ -353,6 +354,7 @@ struct DashboardView: View {
                     .padding(4)
                     .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     Spacer()
+                    if !showCircuit { heatLegend }
                 }
                 if showCircuit {
                     CircuitCard(circuit: circuit, running: model.installed, current: model.currentName,
@@ -362,6 +364,38 @@ struct DashboardView: View {
                 }
             }
             .padding(14)
+    }
+
+    /// Teinte de chaque pays, de 0 à 1 : la racine adoucit l'écart avec le pays le plus utilisé
+    private var heat: [String: Double] {
+        let week = model.countryWeek
+        guard let top = week.values.max(), top > 0 else { return [:] }
+        return week.mapValues { ($0 / top).squareRoot() }
+    }
+
+    /// Les pays où le VPN est le plus passé cette semaine
+    @ViewBuilder private var heatLegend: some View {
+        let top = model.countryWeek.filter { $0.value >= 60 }.sorted { $0.value > $1.value }.prefix(3)
+        if !top.isEmpty {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 3).fill(heatColor.opacity(0.6)).frame(width: 12, height: 12)
+                ForEach(Array(top), id: \.key) { code, seconds in
+                    Text(verbatim: "\(flag(code)) \(hoursText(seconds))")
+                        .help(countryName(code))
+                }
+            }
+            .font(.caption.monospacedDigit())
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .help(Text("Temps passé dans chaque pays ces 7 derniers jours"))
+        }
+    }
+
+    private func hoursText(_ seconds: Double) -> String {
+        let hours = seconds / 3600
+        if hours >= 10 { return "\(Int(hours.rounded())) h" }
+        if hours >= 1 { return String(format: "%.1f h", hours) }
+        return "\(max(1, Int((seconds / 60).rounded()))) min"
     }
 
     /// Pays des serveurs de la liste, chacun une fois
@@ -627,7 +661,18 @@ struct ServersView: View {
     /// Pays gardés pendant qu'un nom est modifié : la ligne ne doit pas changer de place
     @StateObject private var frozen = Box<[UUID: String]>([:])
     @FocusState private var editing: UUID?
+    /// Noms gardés pendant qu'un nom est modifié, pour le tri par nom
+    @StateObject private var frozenNames = Box<[UUID: String]>([:])
+    /// Serveur dont on écrit le fournisseur
+    @StateObject private var naming = Box<Server?>(nil)
+    @StateObject private var providerText = Box("")
+    /// Texte cherché dans la liste
+    @StateObject private var search = Box("")
+    @StateObject private var confirmTwins = Box(false)
+    /// Ancien réglage, gardé tant que le regroupement n'a pas été choisi
     @AppStorage("groupByCountry") private var byCountry = false
+    @AppStorage(ServerSort.key) private var sortValue = ServerSort.rotation.rawValue
+    @AppStorage(ServerGrouping.key) private var groupingValue = -1
     /// Pays survolé, montré sur la carte
     @ObservedObject var preview: MapPreview
     let add: () -> Void
@@ -671,9 +716,13 @@ struct ServersView: View {
                 // Place des boutons de la fenêtre, au-dessus de l'en-tête
                 WindowDragArea().frame(height: 26)
                 header.frame(height: 56)
+                if model.library.servers.count > 1 { searchField }
                 Divider()
             }
         }
+        .modifier(ProviderPrompt(server: naming, text: providerText) { server, name in
+            binding(server).wrappedValue.provider = name
+        })
         .confirmationDialog("Retirer « \(removal.value?.name ?? "") » ?",
                             isPresented: Binding(get: { removal.value != nil },
                                                  set: { if !$0 { removal.value = nil } }),
@@ -682,6 +731,43 @@ struct ServersView: View {
         } message: { _ in
             Text("La copie du fichier .conf gardée par l'application sera supprimée. Votre fichier d'origine n'est pas touché.")
         }
+        .confirmationDialog("Retirer les serveurs en double ?", isPresented: $confirmTwins.value) {
+            Button("Retirer \(model.duplicates.count) doublons", role: .destructive) { model.removeDuplicates() }
+        } message: {
+            Text("Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vos fichiers d'origine ne sont pas touchés.")
+        }
+    }
+
+    /// Recherche par nom, pays, type ou fournisseur
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Chercher : pays, type, fournisseur…", text: $search.value)
+                .textFieldStyle(.plain)
+                .onExitCommand { search.value = "" }
+            if !search.value.isEmpty {
+                Button { search.value = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain).help("Effacer la recherche")
+                .accessibilityLabel("Effacer la recherche")
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 16).padding(.bottom, 10)
+    }
+
+    /// Chaque mot cherché doit se retrouver dans le nom, le pays, le type ou le fournisseur
+    private func matches(_ server: Server, _ words: [String]) -> Bool {
+        guard !words.isEmpty else { return true }
+        let codes = [route(in: server.name).entry, route(in: server.name).exit].compactMap { $0 }
+        let english = Locale(identifier: "en")
+        var fields = [server.name, server.provider ?? ""] + codes
+        fields += codes.map(countryName) + codes.compactMap { english.localizedString(forRegionCode: $0) }
+        fields += server.kindList.flatMap { [$0.title, $0.rawValue] }
+        if model.duplicates[server.id] != nil { fields.append(String(localized: "Doublon")) }
+        return words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
     }
 
     /// Retour à la carte, titre et outils : la fenêtre n'a plus de barre de titre
@@ -707,11 +793,11 @@ struct ServersView: View {
                               ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     }
                     .disabled(model.library.servers.isEmpty)
-                    .help("Filtrer les serveurs ou les regrouper par pays")
+                    .help("Filtrer, trier ou regrouper les serveurs")
                     .accessibilityLabel("Affichage")
                     Menu { rotationChoices } label: { Image(systemName: "checklist") }
                         .disabled(model.library.single || model.library.servers.isEmpty)
-                        .help("Choisir les serveurs de la rotation : favoris, continent ou pays")
+                        .help("Choisir les serveurs de la rotation : favoris, continent, pays, fournisseur ou type")
                         .accessibilityLabel("Choisir la rotation")
                     if model.measuring {
                         ProgressView().controlSize(.small).frame(width: 30)
@@ -743,12 +829,26 @@ struct ServersView: View {
         let best = Set(fastest.map(\.id))
         let groups = groups
         let filter = groups.existing(filter.value)
-        let shown = groups.members(filter)
+        let words = search.value.split(whereSeparator: \.isWhitespace).map(String.init)
+        let shown = groups.members(filter).filter { matches($0, words) }
+        let twins = model.duplicates
+        let sort = sort
+        let grouping = grouping
+        let names = frozenNames.value
         // Les positions affichées sont celles de la liste complète : on peut la réordonner
-        let movable = filter == .all && !byCountry
+        let movable = filter == .all && grouping == .none && sort == .rotation && words.isEmpty
         return List {
+            if !twins.isEmpty {
+                Section { twinsBanner(twins.count) }
+            }
             if let date = model.latencyDate {
                 Section { summary(fastest, date) }
+            }
+            if !words.isEmpty, shown.isEmpty {
+                Section {
+                    Label("Aucun serveur ne correspond à « \(search.value) »", systemImage: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                }
             }
             if filter != .all {
                 Section {
@@ -760,22 +860,25 @@ struct ServersView: View {
                     }
                 }
             }
-            if byCountry {
+            if grouping != .none {
                 let visible = ServerGroups(shown, frozen: groups.places)
-                let countries = visible.countries
-                ForEach(countries, id: \.self) { country in
-                    let members = visible.members(country)
+                let sections = visible.sections(grouping)
+                ForEach(sections, id: \.self) { section in
+                    let members = visible.sorted(visible.members(section), by: sort,
+                                                 latencies: model.latencies, names: names)
                     Section {
                         ForEach(members) { row($0, fastest: best.contains($0.id), movable: false) }
                     } header: {
-                        groupHeader(country.title, members)
+                        groupHeader(section.title, members)
                     } footer: {
-                        if country == countries.last { footer(movable: false) }
+                        if section == sections.last { footer(movable: false) }
                     }
                 }
             } else {
                 Section {
-                    ForEach(shown) { row($0, fastest: best.contains($0.id), movable: movable) }
+                    ForEach(groups.sorted(shown, by: sort, latencies: model.latencies, names: names)) {
+                        row($0, fastest: best.contains($0.id), movable: movable)
+                    }
                         .onMove(perform: movable ? { model.library.servers.move(fromOffsets: $0, toOffset: $1) } : nil)
                 } header: {
                     if filter == .all {
@@ -792,13 +895,18 @@ struct ServersView: View {
         .scrollContentBackground(.hidden)
         // Une liste neuve pour chaque présentation : macOS gère mal le passage de l'une à l'autre.
         // Renommer un serveur ne la change pas : le champ en cours de modification reste en place.
-        .id([AnyHashable(byCountry), AnyHashable(filter)])
+        .id([AnyHashable(grouping), AnyHashable(sort), AnyHashable(filter)])
         .onChange(of: editing) { _, server in
             frozen.value = server == nil ? [:] : ServerGroups(model.library.servers).places
+            frozenNames.value = server == nil ? [:]
+                : Dictionary(model.library.servers.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         }
     }
 
     private var groups: ServerGroups { ServerGroups(model.library.servers, frozen: frozen.value) }
+
+    private var sort: ServerSort { ServerSort(rawValue: sortValue) ?? .rotation }
+    private var grouping: ServerGrouping { ServerGrouping(rawValue: groupingValue) ?? (byCountry ? .country : .none) }
 
     private func footer(movable: Bool) -> some View {
         Text(model.library.single
@@ -807,7 +915,7 @@ struct ServersView: View {
              ? "Appliquez les changements pour pouvoir choisir un serveur."
              : movable
              ? "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer."
-             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. Pour changer l'ordre, affichez tous les serveurs sans les regrouper par pays.")
+             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. Pour changer l'ordre, affichez tous les serveurs dans l'ordre de la rotation, sans les regrouper.")
             .font(.callout).foregroundStyle(.secondary)
     }
 
@@ -847,10 +955,21 @@ struct ServersView: View {
                 Section("Continents") { ForEach(groups.continents, id: \.self) { Text($0.title).tag($0) } }
             }
             Section("Pays") { ForEach(groups.countries, id: \.self) { Text($0.title).tag($0) } }
+            if groups.providers.count > 1 {
+                Section("Fournisseurs") { ForEach(groups.providers, id: \.self) { Text($0.title).tag($0) } }
+            }
+            if !groups.kinds.isEmpty {
+                Section("Types") { ForEach(groups.kinds, id: \.self) { Text($0.title).tag($0) } }
+            }
         }
         .pickerStyle(.inline).labelsHidden()
         Divider()
-        Toggle("Regrouper par pays", isOn: $byCountry)
+        Picker("Trier par", selection: Binding(get: { sort }, set: { sortValue = $0.rawValue })) {
+            ForEach(ServerSort.allCases) { Text($0.title).tag($0) }
+        }
+        Picker("Regrouper par", selection: Binding(get: { grouping }, set: { groupingValue = $0.rawValue })) {
+            ForEach(ServerGrouping.allCases) { Text($0.title).tag($0) }
+        }
     }
 
     /// Serveurs de la rotation. Comme les autres réglages, rien ne change avant de les appliquer.
@@ -863,6 +982,15 @@ struct ServersView: View {
             onlyButton(.favorites, groups)
             ForEach(groups.continents, id: \.self) { onlyButton($0, groups) }
             Menu("Un pays") { ForEach(groups.countries, id: \.self) { onlyButton($0, groups) } }
+            if groups.providers.count > 1 {
+                Menu("Un fournisseur") { ForEach(groups.providers, id: \.self) { onlyButton($0, groups) } }
+            }
+            if !groups.kinds.isEmpty {
+                Menu("Un type") {
+                    ForEach(groups.kinds, id: \.self) { onlyButton($0, groups) }
+                    if !groups.members(.kinds([])).isEmpty { onlyButton(.kinds([]), groups) }
+                }
+            }
         }
     }
 
@@ -967,6 +1095,11 @@ struct ServersView: View {
                     .foregroundStyle(dimmed ? .secondary : .primary)
                 let detail = subtitle(server)
                 if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if let kept = model.duplicates[server.id] {
+                    Label("Doublon de « \(kept.name) »", systemImage: "square.on.square")
+                        .font(.caption).foregroundStyle(.orange)
+                        .help("Même serveur qu'un autre de la liste : vous pouvez retirer celui-ci")
+                }
                 if let id, let until = model.benched[id], until > .now {
                     Label("Mis de côté jusqu'\(benchedTime(until))", systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -1021,11 +1154,47 @@ struct ServersView: View {
                 binding.wrappedValue.favorite.toggle()
             }
             Divider()
+            providerMenu(server, binding)
+            Menu("Type") {
+                ForEach(ServerKind.allCases) { kind in
+                    Toggle(kind.title, isOn: Binding(
+                        get: { server.kindList.contains(kind) },
+                        set: { on in
+                            var chosen = Set(server.kindList)
+                            if on { chosen.insert(kind) } else { chosen.remove(kind) }
+                            binding.wrappedValue.kinds = ServerKind.allCases.filter(chosen.contains)
+                        }))
+                }
+            }
+            Button("Deviner fournisseur et type") { model.redescribe(server.id) }
+            Divider()
             Button("Retirer de l'application…", role: .destructive) { removal.value = server }
         }
     }
 
     private var canConnect: Bool { !model.busy && model.hasWireGuard }
+
+    /// Fournisseur choisi à la main : les connus, ceux déjà présents, ou un autre nom
+    private func providerMenu(_ server: Server, _ binding: Binding<Server>) -> some View {
+        let present = groups.providers.compactMap { group -> String? in
+            if case .provider(let name) = group, !name.isEmpty { return name }
+            return nil
+        }
+        let names = present + ServerTraits.knownNames.filter { !present.contains($0) }
+        return Menu("Fournisseur") {
+            Picker("Fournisseur", selection: Binding(get: { server.provider ?? "" },
+                                                     set: { binding.wrappedValue.provider = $0 })) {
+                ForEach(names, id: \.self) { Text($0).tag($0) }
+                Text("Inconnu").tag("")
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Button("Autre…") {
+                providerText.value = server.provider ?? ""
+                naming.value = server
+            }
+        }
+    }
 
     /// « à 14:05 », ou « à demain 14:05 »
     private func benchedTime(_ date: Date) -> String {
@@ -1033,17 +1202,36 @@ struct ServersView: View {
         return Calendar.current.isDateInToday(date) ? String(localized: "à \(time)") : String(localized: "à demain \(time)")
     }
 
+    private func twinsBanner(_ count: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.on.square").font(.title3).foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(count) serveurs en double").font(.body.weight(.semibold))
+                Text("Même clé et même adresse qu'un autre serveur de la liste : ils mènent au même endroit.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button("Retirer les doublons…") { confirmTwins.value = true }
+        }
+    }
+
     private func subtitle(_ server: Server) -> String {
         let country = countryCode(in: server.name).map(countryName)
+        let kinds = server.kindList.isEmpty ? nil : server.kindList.map(\.title).joined(separator: ", ")
+        // Le fournisseur n'est utile que s'il y en a plusieurs
+        let provider = groups.providers.count > 1 ? server.provider.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let place: [String?] = [country, kinds, provider]
         if model.library.single {
-            return [country, server.id == model.library.singleServer ? String(localized: "Serveur choisi") : nil, speed(server)]
-                .compactMap { $0 }.joined(separator: " · ")
+            let chosen = server.id == model.library.singleServer ? String(localized: "Serveur choisi") : nil
+            return (place + [chosen, speed(server)]).compactMap { $0 }.joined(separator: " · ")
         }
         let position = model.library.servers.filter(\.enabled).firstIndex { $0.id == server.id }
         let state: String
         if let position { state = model.library.random ? String(localized: "Dans la rotation") : String(localized: "N° \(position + 1) dans la rotation") }
         else { state = String(localized: "Hors rotation") }
-        return [country, state, speed(server)].compactMap { $0 }.joined(separator: " · ")
+        return (place + [state, speed(server)]).compactMap { $0 }.joined(separator: " · ")
     }
 
     private func speed(_ server: Server) -> String? { model.speeds[server.id].map { SpeedResult.text($0.mbps) } }
@@ -1054,6 +1242,24 @@ struct ServersView: View {
               let index = model.library.servers.filter(\.enabled).firstIndex(where: { $0.id == server.id })
         else { return nil }
         return String(format: "vpn%02d", index + 1)
+    }
+}
+
+/// Nom de fournisseur écrit à la main
+private struct ProviderPrompt: ViewModifier {
+    @ObservedObject var server: Box<Server?>
+    @ObservedObject var text: Box<String>
+    let save: (Server, String) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Fournisseur de « \(server.value?.name ?? "") »",
+                      isPresented: Binding(get: { server.value != nil }, set: { if !$0 { server.value = nil } })) {
+            TextField("Nom du fournisseur", text: $text.value)
+            Button("OK") {
+                if let chosen = server.value { save(chosen, text.value.trimmingCharacters(in: .whitespaces)) }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
     }
 }
 
@@ -1139,11 +1345,13 @@ struct SettingsPage: View {
     @StateObject private var backupNote = Box<String?>(nil)
     @AppStorage(Notifier.alertsKey) private var notifyAlerts = true
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
+    @AppStorage(Notifier.upcomingKey) private var notifyUpcoming = false
     @AppStorage(WeeklySummary.key) private var weeklySummary = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
     @AppStorage(MenuBarLabel.colorKey) private var menuBarColor = false
     @AppStorage(MenuBarLabel.countdownKey) private var menuBarCountdown = false
     @AppStorage(Hotkey.key) private var hotkeyOn = false
+    @AppStorage(SmartRotation.countryKey) private var differentCountry = true
     @ObservedObject private var hotkey = Hotkey.shared
     @StateObject private var loginItem = LoginItem()
     @EnvironmentObject var updater: Updater
@@ -1274,6 +1482,17 @@ struct SettingsPage: View {
                      "Un autre serveur, tiré au hasard à chaque fois.") { model.library.random = true }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if model.library.random {
+                Toggle(isOn: $differentCountry) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Jamais deux fois le même pays de suite")
+                        Text("Le serveur suivant est pris dans un autre pays, s'il y en a un. Tant que l'app est ouverte.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+            }
         }
     }
 
@@ -1338,9 +1557,12 @@ struct SettingsPage: View {
             notifyToggle($notifyChanges, "Changements de serveur",
                          "À chaque rotation, quand la fenêtre n'est pas au premier plan.")
             Divider()
+            notifyToggle($notifyUpcoming, "Juste avant un changement",
+                         "Deux minutes avant, avec un bouton pour le reporter de 30 minutes.")
+            Divider()
             notifyToggle($weeklySummary, "Résumé de la semaine",
                          "Le dimanche soir : données passées par le VPN, serveur le plus rapide, actions automatiques.")
-            if model.notificationsDenied && (notifyAlerts || notifyChanges || weeklySummary) {
+            if model.notificationsDenied && (notifyAlerts || notifyChanges || notifyUpcoming || weeklySummary) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text("macOS bloque les notifications de VPN Rotate.").font(.callout)

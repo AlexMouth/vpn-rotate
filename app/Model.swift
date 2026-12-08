@@ -15,6 +15,10 @@ struct Server: Codable, Identifiable, Equatable {
     var enabled = true
     /// Pour retrouver le serveur plus vite : sans effet sur le VPN
     var favorite = false
+    /// Fournisseur VPN ("" : inconnu, nil : pas encore deviné)
+    var provider: String?
+    /// Secure Core, P2P… (nil : pas encore deviné)
+    var kinds: [ServerKind]?
     var file: String { "\(id.uuidString).conf" }
 }
 
@@ -26,6 +30,8 @@ extension Server {
         name = try c.decode(String.self, forKey: .name)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        provider = try c.decodeIfPresent(String.self, forKey: .provider)
+        kinds = try c.decodeIfPresent([ServerKind].self, forKey: .kinds)
     }
 }
 
@@ -65,7 +71,11 @@ struct Library: Codable, Equatable {
             result.random = false
         } else {
             result.singleServer = nil
-            for index in result.servers.indices { result.servers[index].favorite = false }
+            for index in result.servers.indices {
+                result.servers[index].favorite = false
+                result.servers[index].provider = nil
+                result.servers[index].kinds = nil
+            }
         }
         return result
     }
@@ -244,7 +254,9 @@ struct WaitingTunnel: Equatable {
 
 @MainActor
 final class Model: ObservableObject {
-    @Published var library = Library() { didSet { if library != oldValue { save() } } }
+    @Published var library = Library() { didSet { if library != oldValue { save(); syncPeers(); updateCountryWeek() } } }
+    /// Empreinte de chaque serveur (voir ServerTraits.peer), pour repérer les doublons
+    private var peers: [UUID: String] = [:]
     @Published var applied: Library?
     @Published var installed = false
     @Published var hasWireGuard = false
@@ -264,6 +276,8 @@ final class Model: ObservableObject {
     @Published var benched: [String: Date] = [:]
     @Published var log: [String] = []
     @Published var stats: [ServerStat] = []
+    /// Secondes passées dans chaque pays de sortie ces 7 derniers jours, pour colorer la carte
+    @Published private(set) var countryWeek: [String: Double] = [:]
     @Published var statsSince: Date?
     @Published var statsEnabled = false
     /// Les scripts installés ne sont plus ceux de l'application
@@ -323,6 +337,10 @@ final class Model: ObservableObject {
     @Published var holdReason: QuietReason?
     var holdUntil: Date?
     var holdStarted: Date?
+    /// Report demandé depuis la notification, jusqu'à cette heure
+    var snoozeUntil: Date?
+    /// Changement déjà annoncé (par l'heure du dernier changement)
+    var upcomingWarned: Date?
     var holdExhausted = false
     var holdLogged = false
     var holdRequesting = false
@@ -392,7 +410,10 @@ final class Model: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        library = read("library.json") ?? Library()
+        var loaded: Library = read("library.json") ?? Library()
+        Self.describe(&loaded, in: folder)
+        library = loaded
+        syncPeers()
         applied = read("applied.json")
         loadOffline()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
@@ -428,7 +449,8 @@ final class Model: ObservableObject {
         lastRefresh = Date()
         watchFiles()
         startTicking()
-        if notifier.alerts || notifier.changes { enableNotifications() }
+        if notifier.alerts || notifier.changes || notifier.upcoming { enableNotifications() }
+        notifier.onSnooze = { [weak self] in MainActor.assumeIsolated { self?.snooze() } }
     }
 
     /// Demande l'autorisation de macOS et note si elle est refusée
@@ -491,8 +513,59 @@ final class Model: ObservableObject {
 
     private func save() { write(library, to: "library.json") }
 
+    /// Lit l'empreinte des serveurs nouveaux et oublie celle des serveurs retirés
+    private func syncPeers() {
+        let ids = Set(library.servers.map(\.id))
+        peers = peers.filter { ids.contains($0.key) }
+        for server in library.servers where peers[server.id] == nil {
+            let file = folder.appendingPathComponent(server.file)
+            peers[server.id] = ServerTraits.peer(config: (try? String(contentsOf: file, encoding: .utf8)) ?? "")
+        }
+    }
+
+    /// Serveurs en double, chacun avec celui qui est gardé (en favori, sinon coché, sinon le premier)
+    var duplicates: [UUID: Server] {
+        var groups: [String: [Server]] = [:]
+        for server in library.servers {
+            guard let peer = peers[server.id], !peer.isEmpty else { continue }
+            groups[peer, default: []].append(server)
+        }
+        var result: [UUID: Server] = [:]
+        for group in groups.values where group.count > 1 {
+            let kept = group.first(where: \.favorite) ?? group.first(where: \.enabled) ?? group[0]
+            for server in group where server.id != kept.id { result[server.id] = kept }
+        }
+        return result
+    }
+
+    /// Retire les doublons, en gardant un exemplaire de chaque serveur
+    func removeDuplicates() {
+        let extra = Set(duplicates.keys)
+        for server in library.servers where extra.contains(server.id) { remove(server) }
+    }
+
+    /// Fournisseur et type des serveurs ajoutés avant cette fonction, lus dans leur copie du .conf
+    private static func describe(_ library: inout Library, in folder: URL) {
+        for index in library.servers.indices
+        where library.servers[index].provider == nil || library.servers[index].kinds == nil {
+            let file = folder.appendingPathComponent(library.servers[index].file)
+            library.servers[index].describe(config: (try? String(contentsOf: file, encoding: .utf8)) ?? "")
+        }
+    }
+
+    /// Devine de nouveau le fournisseur et le type d'un serveur, après un choix à la main
+    func redescribe(_ id: UUID) {
+        guard let index = library.servers.firstIndex(where: { $0.id == id }) else { return }
+        var server = library.servers[index]
+        server.provider = nil
+        server.kinds = nil
+        let file = folder.appendingPathComponent(server.file)
+        server.describe(config: (try? String(contentsOf: file, encoding: .utf8)) ?? "")
+        library.servers[index] = server
+    }
+
     func add(_ urls: [URL]) {
-        var rejected: [String] = []
+        var rejected: [String] = [], twins: [String] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -504,7 +577,14 @@ final class Model: ObservableObject {
                 rejected.append(url.lastPathComponent)
                 continue
             }
-            let server = Server(name: name)
+            // Même serveur qu'un autre déjà dans la liste : pas ajouté une deuxième fois
+            let peer = ServerTraits.peer(config: text)
+            if !peer.isEmpty, let twin = library.servers.first(where: { peers[$0.id] == peer }) {
+                twins.append(String(localized: "\(name) (comme \(twin.name))"))
+                continue
+            }
+            var server = Server(name: name)
+            server.describe(config: text)
             let target = folder.appendingPathComponent(server.file)
             if FileManager.default.createFile(atPath: target.path, contents: Data(text.utf8),
                                               attributes: [.posixPermissions: 0o600]) {
@@ -513,7 +593,10 @@ final class Model: ObservableObject {
                 rejected.append(url.lastPathComponent)
             }
         }
-        message = rejected.isEmpty ? nil : String(localized: "Fichiers refusés : \(rejected.joined(separator: ", "))")
+        var notes: [String] = []
+        if !rejected.isEmpty { notes.append(String(localized: "Fichiers refusés : \(rejected.joined(separator: ", "))")) }
+        if !twins.isEmpty { notes.append(String(localized: "Déjà dans la liste : \(twins.joined(separator: ", "))")) }
+        message = notes.isEmpty ? nil : notes.joined(separator: "\n")
     }
 
     /// Fichier WireGuard acceptable : sans commande à lancer, car le service tourne en administrateur
@@ -535,14 +618,15 @@ final class Model: ObservableObject {
         var numbers: [String: Int]?
         var lists: [String: [String]]?
     }
-    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
+    private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key,
-                                            SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey,
+                                            SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey, SmartRotation.countryKey,
                                             LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey,
                                             AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key]
     private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey,
-                                        WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey]
+                                        WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey,
+                                        ServerSort.key, ServerGrouping.key]
     private static let backupLists = [WiFiRules.trustedKey, AppRules.holdKey, AppRules.pauseKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
@@ -621,6 +705,8 @@ final class Model: ObservableObject {
             latencies[server.id] = nil
         }
         if latencies.isEmpty { latencyDate = nil }
+        Self.describe(&restored, in: folder)
+        peers = [:]
         library = restored
         for (key, value) in backup.preferences where Self.backupPreferences.contains(key) {
             UserDefaults.standard.set(value, forKey: key)
@@ -632,6 +718,8 @@ final class Model: ObservableObject {
             case WakeRotation.minutesKey: WakeRotation.choices.contains(value)
             case Hotkey.codeKey: (0..<128).contains(value)
             case Hotkey.modifiersKey: Hotkey.validModifiers(value)
+            case ServerSort.key: ServerSort(rawValue: value) != nil
+            case ServerGrouping.key: value == -1 || ServerGrouping(rawValue: value) != nil
             default: (0..<24).contains(value)
             }
             if valid { UserDefaults.standard.set(value, forKey: key) }
@@ -1179,6 +1267,20 @@ final class Model: ObservableObject {
             return HistoryEntry(hour: Date(timeIntervalSince1970: hour), server: String(parts[1]),
                                 seconds: seconds, received: received, sent: sent)
         }
+        updateCountryWeek()
+    }
+
+    /// Temps par pays sur 7 jours glissants, d'après l'historique heure par heure
+    func updateCountryWeek(now: Date = Date()) {
+        let since = now.addingTimeInterval(-7 * 86400)
+        var names = Dictionary(stats.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        for server in library.servers { names[server.id.uuidString] = server.name }
+        var totals: [String: Double] = [:]
+        for entry in history where !entry.isDaily && entry.hour >= since && entry.server != offlineID {
+            guard let name = names[entry.server], let code = countryCode(in: name) else { continue }
+            totals[code, default: 0] += entry.seconds
+        }
+        if totals != countryWeek { countryWeek = totals }
     }
 
     /// Une seconde fenêtre affichée (graphique), 30 s sinon : les compteurs 64 bits
