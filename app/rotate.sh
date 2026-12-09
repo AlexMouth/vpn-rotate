@@ -93,42 +93,6 @@ if [ -n "$session" ] && [ -z "$silent" ] && [ ! -f "$DIR/next" ] && hold_active;
 fi
 rm -f "$SHARE/hold" "$SHARE/held"
 
-# Compte la fin de la session avant de couper
-record_stats || true
-
-# Rien ne sort en clair pendant le changement de serveur. Les noms des serveurs
-# sont résolus en même temps.
-protect() {
-  if killswitch_enabled; then
-    killswitch_on || true
-  else
-    killswitch_off
-    endpoints >/dev/null
-  fi
-}
-
-# Tunnel muet ou pas de réseau : les DNS ne répondraient pas
-SAVED_FIRST=""
-if [ -n "$silent" ] || ! has_network; then SAVED_FIRST=1; fi
-protect
-
-for conf in "${configs[@]}"; do
-  if [ -f "$RUN/$(basename "$conf" .conf).name" ]; then
-    tunnel_down "$conf"
-  fi
-done
-rm -f "$SHARE/status" "$SHARE/waiting"
-unblock_ipv6
-restore_dns
-backup_dns
-
-# Le serveur a peut-être changé d'adresse : nouvel essai sans le tunnel muet
-if [ -n "$silent" ] && has_network; then
-  SAVED_FIRST=""
-  protect
-fi
-SAVED_FIRST=1
-
 # Liste des serveurs à essayer, dans l'ordre
 queue=()
 if [ "$order" = random ]; then
@@ -197,6 +161,130 @@ pick_ip() {
     *) echo "$chosen" ;;
   esac
 }
+
+# Vérifie qu'un serveur répond, sans toucher au tunnel actuel : une interface
+# de test, sans adresse ni route, lui demande une négociation à travers le
+# tunnel actuel, puis disparaît. Vrai si le serveur a répondu en 3 secondes.
+check_server() {
+  local conf="$1" copy="$DIR/run/rotcheck.conf" namefile="$RUN/rotcheck.name"
+  local line ip text="" iface="" i ok=1
+  local pattern='^[[:space:]]*[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][[:space:]]*=[[:space:]]*([A-Za-z0-9.-]+):([0-9]+)[[:space:]]*$'
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $pattern ]]; then
+      ip=$(pick_ip "${BASH_REMATCH[1]}")
+      [ -n "$ip" ] && line="Endpoint = $ip:${BASH_REMATCH[2]}"
+    fi
+    text="$text$line"$'\n'
+  done < "$conf"
+  (
+    umask 077
+    mkdir -p "$DIR/run"
+    printf '%s' "$text" > "$copy"
+  )
+  mkdir -p "$RUN"
+  rm -f "$namefile"
+  if WG_TUN_NAME_FILE="$namefile" wireguard-go utun >/dev/null 2>&1 </dev/null; then
+    iface=$(cat "$namefile" 2>/dev/null)
+  fi
+  if [[ "$iface" =~ ^utun[0-9]+$ ]] &&
+     wg-quick strip "$copy" 2>/dev/null | wg setconf "$iface" /dev/stdin >/dev/null 2>&1; then
+    poke "$iface"
+    for ((i = 0; i < 15; i++)); do
+      if [ "$(last_handshake "$iface")" -gt 0 ]; then ok=0; break; fi
+      sleep 0.2
+    done
+  fi
+  rm -f "$copy" "$namefile"
+  if [[ "$iface" =~ ^utun[0-9]+$ ]]; then
+    # Sans son fichier de contrôle, wireguard-go supprime l'interface
+    rm -f "$RUN/$iface.sock"
+    for ((i = 0; i < 10; i++)); do
+      ifconfig "$iface" >/dev/null 2>&1 || break
+      sleep 0.1
+    done
+  fi
+  return "$ok"
+}
+
+# Avant de couper : les prochains serveurs (3 au plus) sont vérifiés pendant
+# que le tunnel actuel marche encore. Le premier qui répond passe en tête ;
+# si aucun ne répond, l'ordre reste le même (le test peut être en cause).
+CHECK_MAX=3
+precheck() {
+  local pos index id tried=0 silent_list=""
+  for ((pos = 0; pos < ${#queue[@]} && tried < CHECK_MAX; pos++)); do
+    index=${queue[$pos]}
+    id=$(basename "${configs[$index]}" .conf)
+    [ "$id" = "$old_id" ] && continue
+    tried=$((tried + 1))
+    if check_server "${configs[$index]}"; then
+      if [ "$pos" -gt 0 ]; then
+        queue=("$index" "${queue[@]:0:$pos}" "${queue[@]:$((pos + 1))}")
+        say "vérifié à l'avance, sans réponse :${silent_list#,} ; passage à $(server_label "$id")"
+      fi
+      return 0
+    fi
+    silent_list="$silent_list, $(server_label "$id")"
+  done
+  if [ -n "$silent_list" ]; then say "vérifié à l'avance : aucune réponse, ordre gardé"; fi
+  return 0
+}
+
+# Seulement si le tunnel actuel marche : sinon le test ne prouverait rien
+if [ -n "$session" ] && [ -z "$silent" ] && [ "$order" != fixed ] && [ "$count" -gt 1 ] &&
+   has_network; then
+  precheck
+fi
+
+# Heure en millisecondes, pour mesurer la durée du changement
+now_ms() {
+  local t
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    t=${EPOCHREALTIME/[.,]/}
+    echo $((10#$t / 1000))
+  else
+    perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null ||
+      echo $(($(date +%s) * 1000))
+  fi
+}
+
+# Compte la fin de la session avant de couper
+record_stats || true
+
+# Rien ne sort en clair pendant le changement de serveur. Les noms des serveurs
+# sont résolus en même temps.
+protect() {
+  if killswitch_enabled; then
+    killswitch_on || true
+  else
+    killswitch_off
+    endpoints >/dev/null
+  fi
+}
+
+# Tunnel muet ou pas de réseau : les DNS ne répondraient pas
+SAVED_FIRST=""
+if [ -n "$silent" ] || ! has_network; then SAVED_FIRST=1; fi
+protect
+
+# Début de la coupure (ou de la connexion, s'il n'y avait pas de tunnel)
+CUT_AT=$(now_ms)
+for conf in "${configs[@]}"; do
+  if [ -f "$RUN/$(basename "$conf" .conf).name" ]; then
+    tunnel_down "$conf"
+  fi
+done
+rm -f "$SHARE/status" "$SHARE/waiting"
+unblock_ipv6
+restore_dns
+backup_dns
+
+# Le serveur a peut-être changé d'adresse : nouvel essai sans le tunnel muet
+if [ -n "$silent" ] && has_network; then
+  SAVED_FIRST=""
+  protect
+fi
+SAVED_FIRST=1
 
 # Monte un serveur. Si son adresse est un nom, wg-quick reçoit une copie avec
 # l'adresse déjà résolue : les DNS peuvent être bloqués à ce moment-là.
@@ -275,6 +363,14 @@ connected() {
     done
   fi
   say "connecté : $(server_label "$id")"
+  # Durée sans tunnel, au dixième de seconde
+  local spent=$(($(now_ms) - CUT_AT))
+  [ "$spent" -ge 0 ] || spent=0
+  if [ -n "$old_id" ]; then
+    say "changement de serveur en $((spent / 1000)),$((spent % 1000 / 100)) s"
+  else
+    say "connexion en $((spent / 1000)),$((spent % 1000 / 100)) s"
+  fi
   record_failures "$id"
   rm -f "$DIR/alerted"
   if killswitch_enabled; then

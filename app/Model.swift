@@ -999,9 +999,10 @@ final class Model: ObservableObject {
     private func waitForResult(of command: String, since started: Date) async {
         // Pause, arrêt, désinstallation : control.sh a fini quand il rend la main
         guard command == "apply" || command == "now" else { return refresh() }
-        // Un serveur peut mettre jusqu'à 15 s à répondre ; au-delà, le suivi
-        // régulier de l'app prend le relais
-        let deadline = Date().addingTimeInterval(20)
+        // Vérification des prochains serveurs (jusqu'à 10 s, tunnel actuel encore
+        // actif), puis jusqu'à 15 s pour que le nouveau réponde ; au-delà, le
+        // suivi régulier de l'app prend le relais
+        let deadline = Date().addingTimeInterval(30)
         while true {
             refresh()
             if let lastChange, currentID != nil, lastChange >= started { return }

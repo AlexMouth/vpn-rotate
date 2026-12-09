@@ -1914,6 +1914,7 @@ struct LogEntry {
             .contains(where: message.hasPrefix) { return ("exclamationmark.triangle.fill", .orange) }
         if message.contains(" KO") { return ("exclamationmark.triangle.fill", .orange) }
         if message.hasPrefix("connecté") { return ("checkmark.circle.fill", .green) }
+        if message.hasPrefix("changement de serveur en") || message.hasPrefix("connexion en") { return ("bolt.fill", .secondary) }
         if message.hasPrefix("VPN arrêté") || message.hasPrefix("rotation arrêtée") { return ("stop.circle.fill", .secondary) }
         return ("info.circle", .secondary)
     }

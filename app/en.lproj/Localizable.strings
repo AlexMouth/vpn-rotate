@@ -809,3 +809,4 @@
 "Votre opérateur habituel voit vos demandes : %@." = "Your usual provider sees your lookups: %@.";
 "Aucun ne vient de votre opérateur habituel : %@." = "None comes from your usual provider: %@.";
 "%@. Opérateur sans VPN pas encore connu pour comparer." = "%@. Provider without VPN not known yet to compare.";
+"Changement en %@ s" = "Switched in %@ s";

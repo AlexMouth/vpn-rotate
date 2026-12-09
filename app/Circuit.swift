@@ -93,6 +93,8 @@ struct Visit: Identifiable, Equatable {
     let start: Date
     /// nil : dernier serveur d'une rotation qui n'est ni arrêtée ni en pause
     var end: Date?
+    /// Durée du changement vers ce serveur, en secondes (écrite depuis la version 2.30)
+    var switchTime: Double?
 }
 
 /// Serveurs visités depuis le dernier démarrage (ou pendant la dernière
@@ -122,9 +124,23 @@ func visits(inLog text: String) -> [Visit] {
             if stopped { result = []; stopped = false }
             close(date)
             result.append(Visit(id: result.count + 1, name: String(line[range.upperBound...]), start: date))
+        } else if let last = result.indices.last, result[last].switchTime == nil,
+                  let time = switchTime(inLogLine: line) {
+            result[last].switchTime = time
         }
     }
     return result
+}
+
+/// "… changement de serveur en 4,2 s" ou "… connexion en 4,2 s" donne 4.2
+func switchTime(inLogLine line: Substring) -> Double? {
+    let text = line.dropFirst(20)
+    for prefix in ["changement de serveur en ", "connexion en "] where text.hasPrefix(prefix) {
+        let value = text.dropFirst(prefix.count).dropLast(2).replacingOccurrences(of: ",", with: ".")
+        guard text.hasSuffix(" s"), let seconds = Double(value) else { return nil }
+        return seconds
+    }
+    return nil
 }
 
 // MARK: - Tracé
@@ -372,6 +388,10 @@ struct CircuitCard: View {
                 }
                 Text(visit.name).font(.caption).lineLimit(1).truncationMode(.middle)
                 Text(timing(visit, live: live)).font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                if let time = visit.switchTime {
+                    Text("Changement en \(time.formatted(.number.precision(.fractionLength(1)))) s")
+                        .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             .padding(10)
             .frame(width: 170, alignment: .leading)
