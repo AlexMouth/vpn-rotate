@@ -24,9 +24,9 @@ private func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
     })
 }
 
-private let receivedColor = adaptive(0x2A78D6, 0x3987E5)
-private let sentColor = adaptive(0xEB6834, 0xD95926)
-private let timeColor = adaptive(0x6250D6, 0x9085E9)
+let receivedColor = adaptive(0x2A78D6, 0x3987E5)
+let sentColor = adaptive(0xEB6834, 0xD95926)
+let timeColor = adaptive(0x6250D6, 0x9085E9)
 
 extension View {
     func statCard() -> some View {
@@ -119,7 +119,7 @@ enum Period: String, CaseIterable, Identifiable {
 }
 
 /// Semaines du lundi au dimanche
-private let calendar: Calendar = {
+let statsCalendar: Calendar = {
     var value = Calendar(identifier: .iso8601)
     value.locale = french
     value.timeZone = .autoupdatingCurrent
@@ -156,9 +156,9 @@ struct Report {
     /// `hourlyStart` : avant cette date, il n'y a que des totaux par jour
     init(_ history: [HistoryEntry], period: Period, offset: Int, hourlyStart: Date? = nil, now: Date = Date()) {
         let component = period.component
-        let current = calendar.dateInterval(of: component, for: now)?.start ?? now
+        let current = statsCalendar.dateInterval(of: component, for: now)?.start ?? now
         func step(_ date: Date, _ value: Int) -> Date {
-            calendar.date(byAdding: component, value: value, to: date) ?? date
+            statsCalendar.date(byAdding: component, value: value, to: date) ?? date
         }
         let last = step(current, -offset * period.count)
         let starts = (0..<period.count).map { step(last, $0 - period.count + 1) }
@@ -270,19 +270,35 @@ struct StatsPage: View {
             let entries = entries
             let hourly = History.hourlyStart(entries)
             let report = Report(entries, period: period.value, offset: offset.value, hourlyStart: hourly)
+            // La période juste avant, pour comparer
+            let previous = Report(entries, period: period.value, offset: offset.value + 1, hourlyStart: hourly)
             let earliest = entries.lazy.map(\.hour).min()
+            let names = serverNames
             ScrollView {
                 VStack(spacing: 14) {
                     filters(report, earliest: period.value == .hour ? hourly ?? earliest : earliest)
                     if model.history.isEmpty && !model.stats.isEmpty && coverage.value != .offline { notice }
-                    tiles(report)
-                    dataChart(report, "Réception", receivedColor, \.received)
-                    dataChart(report, "Envoi", sentColor, \.sent)
+                    summary(report, previous, names: names)
+
+                    StatsSection(title: "Consommation", symbol: "chart.bar.xaxis")
+                    tiles(report, previous)
+                    trafficChart(report)
                     timeChart(report)
-                    if coverage.value != .offline { serverCard(report) }
+                    UsageCalendar(entries: calendarEntries(entries, report), caption: calendarCaption)
+
+                    if coverage.value != .offline {
+                        StatsSection(title: "Serveurs et pays", symbol: "server.rack")
+                        CountryCard(servers: report.servers, names: names)
+                        serverCard(report)
+                        if !model.library.servers.isEmpty {
+                            ReliabilityCard()
+                            ServerReportCard()
+                        }
+                    }
+
+                    StatsSection(title: "Historique", symbol: "clock.arrow.circlepath")
                     detailCard(report)
                     if coverage.value != .offline && !model.ipLog.isEmpty { IPLogCard() }
-                    if !model.library.servers.isEmpty { ServerReportCard() }
                     HStack(alignment: .top, spacing: 16) {
                         Text(footer(since: earliest, hourly: hourly))
                             .font(.callout).foregroundStyle(.secondary)
@@ -363,9 +379,73 @@ struct StatsPage: View {
             .statCard()
     }
 
+    // MARK: Résumé
+
+    /// Une phrase qui dit l'essentiel de la période affichée
+    private func summary(_ report: Report, _ previous: Report, names: [String: String]) -> some View {
+        let span = period.value.span
+        var parts: [String] = []
+        if report.total.isEmpty {
+            parts.append(String(localized: "Aucune activité sur ces \(span)."))
+        } else {
+            let connected = report.total.seconds - (report.servers[offlineID]?.seconds ?? 0)
+            let time = coverage.value == .offline
+                ? String(localized: "\(duration(report.total.seconds)) hors VPN")
+                : String(localized: "\(duration(connected)) sur VPN")
+            var sentence = String(localized: "Sur ces \(span) : \(dataSize(report.total.bytes)) échangés et \(time)")
+            if coverage.value != .offline, let code = topCountry(report, names: names) {
+                sentence += String(localized: ", surtout en \(flag(code)) \(countryName(code))")
+            }
+            parts.append(sentence + ".")
+            if let change = change(Double(report.total.bytes), Double(previous.total.bytes)) {
+                let percent = abs(change).formatted(.percent.precision(.fractionLength(0)).locale(french))
+                parts.append(abs(change) < 0.05
+                    ? String(localized: "À peu près autant de données que les \(span) d'avant.")
+                    : change > 0 ? String(localized: "\(percent) de données en plus que les \(span) d'avant.")
+                    : String(localized: "\(percent) de données en moins que les \(span) d'avant."))
+            }
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "text.bubble").foregroundStyle(timeColor)
+            Text(parts.joined(separator: " "))
+                .font(.title3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .statCard()
+    }
+
+    /// Pays où le VPN a passé le plus de temps sur la période
+    private func topCountry(_ report: Report, names: [String: String]) -> String? {
+        var totals: [String: Double] = [:]
+        for (id, usage) in report.servers where id != offlineID {
+            guard let name = names[id], let code = countryCode(in: name)?.uppercased() else { continue }
+            totals[code, default: 0] += usage.seconds
+        }
+        return totals.filter { $0.value > 0 }.max { $0.value < $1.value }?.key
+    }
+
+    /// Écart avec la période d'avant (0,12 = 12 % de plus), s'il y a de quoi comparer
+    private func change(_ current: Double, _ before: Double) -> Double? {
+        before > 0 ? current / before - 1 : nil
+    }
+
+    // MARK: Calendrier
+
+    /// La période affichée, ou les 4 dernières semaines si elle est plus courte
+    private func calendarEntries(_ entries: [HistoryEntry], _ report: Report) -> [HistoryEntry] {
+        let start = period.value == .hour ? report.end.addingTimeInterval(-28 * 86400) : report.buckets[0].start
+        return entries.filter { $0.hour >= start && $0.hour < report.end }
+    }
+
+    private var calendarCaption: String {
+        period.value == .hour ? String(localized: "4 semaines jusqu'à la période affichée")
+            : String(localized: "Temps cumulé sur la période affichée")
+    }
+
     // MARK: Chiffres clés
 
-    private func tiles(_ report: Report) -> some View {
+    private func tiles(_ report: Report, _ previous: Report) -> some View {
         let used = report.buckets.filter { !$0.usage.isEmpty }
         let count = Int64(max(1, used.count))
         let servers = report.servers.keys.filter { $0 != offlineID }.count
@@ -378,13 +458,17 @@ struct StatsPage: View {
         }
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
             tile("Réception", "arrow.down", dataSize(report.total.received),
-                 String(localized: "Moyenne \(dataSize(report.total.received / count)) par \(period.value.unit)"), receivedColor)
+                 String(localized: "Moyenne \(dataSize(report.total.received / count)) par \(period.value.unit)"), receivedColor,
+                 change: change(Double(report.total.received), Double(previous.total.received)))
             tile("Envoi", "arrow.up", dataSize(report.total.sent),
-                 String(localized: "Moyenne \(dataSize(report.total.sent / count)) par \(period.value.unit)"), sentColor)
-            tile("Total", "arrow.up.arrow.down", dataSize(report.total.bytes), String(localized: "Réception + envoi"))
+                 String(localized: "Moyenne \(dataSize(report.total.sent / count)) par \(period.value.unit)"), sentColor,
+                 change: change(Double(report.total.sent), Double(previous.total.sent)))
+            tile("Total", "arrow.up.arrow.down", dataSize(report.total.bytes), String(localized: "Réception + envoi"),
+                 change: change(Double(report.total.bytes), Double(previous.total.bytes)))
             peakTile(used, "Record de réception", \.received, receivedColor)
             peakTile(used, "Record d'envoi", \.sent, sentColor)
-            tile(LocalizedStringKey(coverage.value.timeTitle), "clock", duration(report.total.seconds), timeDetail, timeColor)
+            tile(LocalizedStringKey(coverage.value.timeTitle), "clock", duration(report.total.seconds), timeDetail, timeColor,
+                 change: change(report.total.seconds, previous.total.seconds))
         }
     }
 
@@ -397,60 +481,93 @@ struct StatsPage: View {
     }
 
     private func tile(_ title: LocalizedStringKey, _ symbol: String, _ value: String, _ detail: String,
-                      _ color: Color = .secondary) -> some View {
+                      _ color: Color = .secondary, change: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: symbol).foregroundStyle(color)
                 Text(title).foregroundStyle(.secondary)
             }
             .font(.caption.weight(.semibold))
-            Text(value).font(.system(size: 24, weight: .semibold, design: .rounded))
-                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value).font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if let change { changeBadge(change) }
+            }
             Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .statCard()
         .accessibilityElement(children: .combine)
     }
 
+    /// Flèche et pourcentage par rapport à la période d'avant
+    private func changeBadge(_ change: Double) -> some View {
+        let flat = abs(change) < 0.05
+        let percent = abs(change).formatted(.percent.precision(.fractionLength(0)).locale(french))
+        return HStack(spacing: 2) {
+            Image(systemName: flat ? "equal" : change > 0 ? "arrow.up.right" : "arrow.down.right")
+            Text(flat ? "stable" : percent)
+        }
+        .font(.caption.weight(.semibold)).monospacedDigit()
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6).padding(.vertical, 2)
+        .background(.primary.opacity(0.06), in: Capsule())
+        .fixedSize()
+        .help(String(localized: "Par rapport aux \(period.value.span) d'avant"))
+    }
+
     // MARK: Graphiques
 
-    /// Un graphique par sens, chacun à son échelle : l'envoi reste lisible
-    private func dataChart(_ report: Report, _ title: LocalizedStringKey, _ color: Color,
-                           _ amount: KeyPath<Usage, Int64>) -> some View {
-        let scale = Scale(data: Double(report.buckets.map { $0.usage[keyPath: amount] }.max() ?? 0))
+    /// Réception et envoi empilés dans la même barre
+    private func trafficChart(_ report: Report) -> some View {
+        let scale = Scale(data: Double(report.buckets.map(\.usage.bytes).max() ?? 0))
+        let received = String(localized: "Réception")
+        let sent = String(localized: "Envoi")
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
-                (Text(title) + Text(" par \(period.value.unit)")).font(.headline)
+                Text("Données par \(period.value.unit)").font(.headline)
                 Spacer()
-                Text(dataSize(report.total[keyPath: amount]))
-                    .font(.callout.weight(.semibold)).monospacedDigit()
+                legend(received, receivedColor, dataSize(report.total.received))
+                legend(sent, sentColor, dataSize(report.total.sent))
             }
             Chart {
                 ForEach(report.buckets) { bucket in
-                    let bytes = bucket.usage[keyPath: amount]
-                    if bytes > 0 {
-                        BarMark(x: .value("Période", bucket.id),
-                                y: .value(scale.unit, Double(bytes) / scale.divisor),
-                                width: .ratio(0.7))
-                            .foregroundStyle(color)
-                            .cornerRadius(3)
-                            .opacity(dimming(bucket))
-                            .accessibilityLabel(period.value.title(bucket.start))
-                            .accessibilityValue(Text(title) + Text(verbatim: " " + dataSize(bytes)))
+                    ForEach([(received, bucket.usage.received), (sent, bucket.usage.sent)], id: \.0) { name, bytes in
+                        if bytes > 0 {
+                            BarMark(x: .value("Période", bucket.id),
+                                    y: .value(scale.unit, Double(bytes) / scale.divisor),
+                                    width: .ratio(0.7))
+                                .foregroundStyle(by: .value("Sens", name))
+                                .opacity(dimming(bucket))
+                                .accessibilityLabel(period.value.title(bucket.start))
+                                .accessibilityValue(Text(verbatim: "\(name) \(dataSize(bytes))"))
+                        }
                     }
                 }
                 if let bucket = selected(report) {
                     marker(bucket) {
-                        tooltipLine(dataSize(bucket.usage[keyPath: amount]), title, color)
+                        tooltipLine(dataSize(bucket.usage.received), "Réception", receivedColor)
+                        tooltipLine(dataSize(bucket.usage.sent), "Envoi", sentColor)
+                        tooltipLine(dataSize(bucket.usage.bytes), "Total", .secondary)
                     }
                 }
             }
+            .chartForegroundStyleScale([received: receivedColor, sent: sentColor])
+            .chartLegend(.hidden)
             .modifier(Axes(report: report, period: period.value, scale: scale, selection: $selection.value))
-            .frame(height: 170)
-            .overlay { if report.total[keyPath: amount] == 0 { empty } }
+            .frame(height: 190)
+            .overlay { if report.total.bytes == 0 { empty } }
         }
         .statCard()
+    }
+
+    private func legend(_ name: String, _ color: Color, _ value: String) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+            Text(verbatim: name).foregroundStyle(.secondary)
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }
+        .font(.callout)
+        .padding(.leading, 8)
     }
 
     private func timeChart(_ report: Report) -> some View {
