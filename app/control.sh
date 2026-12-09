@@ -73,7 +73,7 @@ down_all() {
   for conf in "$DIR"/*.conf; do
     [ -e "$conf" ] || continue
     if [ -f "$RUN/$(basename "$conf" .conf).name" ]; then
-      wg-quick down "$conf" || true
+      tunnel_down "$conf" || true
     fi
   done
   # Tout sauf le fichier hosts : les adresses des serveurs resteront utiles
@@ -334,8 +334,10 @@ EOF
     # Sans le plist, le VPN ne repart pas au redémarrage
     rm -f "$PLIST" "$STATSPLIST"
     echo "$(date '+%F %T') VPN arrêté" >> "$LOG"
-    sleep 3
-    if [ -d "$SHARE" ]; then diagnostic >> "$LOG"; fi
+    # Vérification consignée en arrière-plan : l'arrêt rend la main tout de suite
+    if [ -d "$SHARE" ]; then
+      (sleep 3; diagnostic >> "$LOG") </dev/null >/dev/null 2>&1 &
+    fi
     ;;
   uninstall)
     unload

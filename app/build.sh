@@ -57,7 +57,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleIdentifier</key><string>local.vpnrotate.app</string>
   <key>CFBundleExecutable</key><string>VPNRotation</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.28</string>
+  <key>CFBundleShortVersionString</key><string>2.29</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>VPNRotate.sdef</string>

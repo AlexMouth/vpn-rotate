@@ -114,7 +114,7 @@ protect
 
 for conf in "${configs[@]}"; do
   if [ -f "$RUN/$(basename "$conf" .conf).name" ]; then
-    wg-quick down "$conf"
+    tunnel_down "$conf"
   fi
 done
 rm -f "$SHARE/status" "$SHARE/waiting"
@@ -306,7 +306,7 @@ hold() {
 }
 
 # Serveurs muets essayés avant de s'arrêter : au-delà, c'est sûrement la
-# connexion Internet, et chaque essai prend une vingtaine de secondes
+# connexion Internet, et chaque essai muet prend une quinzaine de secondes
 MAX_MUTE=5
 
 # Serveurs restés sans réponse, dont celui qu'on vient de quitter
@@ -333,7 +333,7 @@ for index in "${queue[@]}"; do
     fi
     mute+=("$id")
     fallback=$index
-    wg-quick down "$conf"
+    tunnel_down "$conf"
     unblock_ipv6
     restore_dns
   else

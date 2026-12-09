@@ -2,7 +2,7 @@
 # hors VPN et surveillance du serveur (inclus par rotate.sh, control.sh et stats.sh).
 # wg-quick restaure les DNS en arrière-plan : lors d'une rotation, le tunnel
 # suivant pouvait mémoriser le DNS du VPN comme réglage "d'origine".
-# Nécessite les variables DIR et SHARE (RUN pour read_tunnel et follow_network,
+# Nécessite les variables DIR et SHARE (RUN pour read_tunnel, follow_network et tunnel_down,
 # PLIST pour start_resume).
 
 services() {
@@ -81,13 +81,44 @@ polluted_services() {
   done < <(services)
 }
 
+# Coupe un tunnel en quelques dixièmes de seconde : tunnel_down fichier.conf.
+# Le surveillant de "wg-quick up" est arrêté net avant la coupure (SIGKILL : son
+# nettoyage ne s'exécute pas). Ce nettoyage réécrivait les DNS de chaque service
+# réseau, souvent plusieurs fois, et retardait chaque changement d'environ 9 s.
+# restore_dns remet les DNS, et les routes directes vers le serveur sont
+# retirées ici, comme le faisait le surveillant.
+tunnel_down() {
+  local conf="$1" iface eps ep ip family code
+  iface=$(cat "$RUN/$(basename "$conf" .conf).name" 2>/dev/null)
+  if [[ "$iface" =~ ^utun[0-9]+$ ]]; then
+    eps=$(wg show "$iface" endpoints 2>/dev/null | awk '{ print $2 }')
+  fi
+  pkill -9 -f "wg-quick up $DIR/" 2>/dev/null || true
+  wg-quick down "$conf"
+  code=$?
+  for ep in $eps; do
+    case "$ep" in
+      \[*\]:*) ip=${ep#\[}; ip=${ip%%\]*}; family=inet6 ;;
+      *.*:*) ip=${ep%:*}; family=inet ;;
+      *) continue ;;
+    esac
+    # Seulement la route fixe posée par wg-quick vers ce serveur
+    route -n get "-$family" "$ip" 2>/dev/null </dev/null | awk -v ip="$ip" '
+      $1 == "destination:" { dest = $2 }
+      $1 == "flags:" { ok = /[<,]HOST[,>]/ && /[<,]STATIC[,>]/ }
+      END { exit !(ok && dest == ip) }' || continue
+    route -q -n delete "-$family" "$ip" >/dev/null 2>&1 </dev/null || true
+  done
+  return "$code"
+}
+
 # À appeler après avoir coupé un tunnel
 restore_dns() {
   wait_monitors
   for _ in 1 2 3; do
     restore_pass
-    sleep 2
     [ -z "$(polluted_services)" ] && return 0
+    sleep 1
   done
   echo "$(date '+%F %T') ÉCHEC : DNS du VPN encore présents"
 }
@@ -358,15 +389,16 @@ poke() {
 }
 
 # probe interface [négociation déjà connue] : vrai si une nouvelle négociation
-# aboutit en 15 secondes environ
+# aboutit en 15 secondes environ. Vérifié 5 fois par seconde : la réponse d'un
+# serveur arrive en général en moins d'un quart de seconde.
 probe() {
   local iface="$1" before="${2:-}" seen i
   [ -n "$before" ] || before=$(last_handshake "$iface")
   poke "$iface"
-  for ((i = 0; i < 15; i++)); do
+  for ((i = 0; i < 75; i++)); do
     seen=$(last_handshake "$iface")
     if [ "$seen" -gt 0 ] && [ "$seen" -ne "$before" ]; then return 0; fi
-    sleep 1
+    sleep 0.2
     wg show "$iface" >/dev/null 2>&1 || return 1
   done
   return 1

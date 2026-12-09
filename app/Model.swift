@@ -994,7 +994,7 @@ final class Model: ObservableObject {
         ])
     }
 
-    /// Suit l'état toutes les demi-secondes au lieu d'attendre un temps fixe :
+    /// Suit l'état 5 fois par seconde au lieu d'attendre un temps fixe :
     /// « Connecté » s'affiche dès que le serveur répond
     private func waitForResult(of command: String, since started: Date) async {
         // Pause, arrêt, désinstallation : control.sh a fini quand il rend la main
@@ -1007,7 +1007,7 @@ final class Model: ObservableObject {
             if let lastChange, currentID != nil, lastChange >= started { return }
             if let waiting, waiting.since >= started { return }
             if Date() >= deadline { return }
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
