@@ -282,6 +282,7 @@ struct StatsPage: View {
                     if coverage.value != .offline { serverCard(report) }
                     detailCard(report)
                     if coverage.value != .offline && !model.ipLog.isEmpty { IPLogCard() }
+                    if !model.library.servers.isEmpty { ServerReportCard() }
                     HStack(alignment: .top, spacing: 16) {
                         Text(footer(since: earliest, hourly: hourly))
                             .font(.callout).foregroundStyle(.secondary)

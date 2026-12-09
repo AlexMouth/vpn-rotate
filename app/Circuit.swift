@@ -134,7 +134,11 @@ func visits(inLog text: String) -> [Visit] {
 
 /// "… changement de serveur en 4,2 s" ou "… connexion en 4,2 s" donne 4.2
 func switchTime(inLogLine line: Substring) -> Double? {
-    let text = line.dropFirst(20)
+    switchSeconds(line.dropFirst(20))
+}
+
+/// Même chose pour une ligne sans sa date
+func switchSeconds(_ text: Substring) -> Double? {
     for prefix in ["changement de serveur en ", "connexion en "] where text.hasPrefix(prefix) {
         let value = text.dropFirst(prefix.count).dropLast(2).replacingOccurrences(of: ",", with: ".")
         guard text.hasSuffix(" s"), let seconds = Double(value) else { return nil }

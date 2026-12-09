@@ -278,6 +278,10 @@ final class Model: ObservableObject {
     @Published var failures: [UUID: ServerFailures] = ServerFailures.load()
     /// Serveurs injoignables depuis la dernière connexion réussie, pas encore comptés
     var unconfirmedFailures: [String] = []
+    /// Durées de connexion, coupures et dernière utilisation de chaque serveur
+    @Published var records: [UUID: ServerRecord] = ServerRecord.load()
+    /// Dernier serveur vu « connecté » dans le journal : la durée du changement le suit
+    var lastConnectedName: String?
     @Published var log: [String] = []
     @Published var stats: [ServerStat] = []
     /// Secondes passées dans chaque pays de sortie ces 7 derniers jours, pour colorer la carte
@@ -1181,6 +1185,7 @@ final class Model: ObservableObject {
         if line.hasPrefix("connecté : ") {
             let name = String(line.dropFirst("connecté : ".count))
             noteConnected(name)
+            recordConnected(name)
             let announced = recoveredAt.map { Date().timeIntervalSince($0) < 120 } ?? false
             recoveredAt = nil
             if failed || unanswered || downNotified {
@@ -1217,9 +1222,21 @@ final class Model: ObservableObject {
                                   + (single ? " Nouvel essai chaque minute." : ""),
                               id: "state", sound: true)
             }
+        } else if let seconds = switchSeconds(line[...]) {
+            recordSwitchTime(seconds)
+        } else if line.hasPrefix("connexion instable : ") {
+            if let name = droppedServer(inLogLine: line) {
+                recordDrop(name)
+                if alerts {
+                    notifier.post(String(localized: "Connexion instable"),
+                                  String(localized: "\(name) coupe par moments. Passage au serveur suivant."), id: "slow")
+                }
+            }
         } else if line.hasPrefix("sans réponse : ") {
             // Chaque serveur muet prend une vingtaine de secondes : la recherche n'est pas une coupure
             downSince = nil
+            // Le serveur utilisé a coupé (relevé de chaque minute), pas un essai pendant un changement
+            if let name = droppedServer(inLogLine: line) { recordDrop(name) }
         } else if line.hasPrefix("ÉCHEC : aucune réponse") {
             forgetUnconfirmedFailures()
             // failed reste faux : si ce tunnel disparaît à son tour, il faut le signaler

@@ -140,13 +140,15 @@ extension Model {
     }
 
     /// Serveur suivant tiré au sort, chacun avec une chance proportionnelle à son débit,
+    /// réduite s'il est lent à se connecter ou s'il coupe souvent,
     /// et si possible dans un autre pays que le serveur actuel (en ordre aléatoire).
     /// nil quand l'app n'a rien à choisir : la rotation habituelle s'applique.
     func weightedNext(random: Double = Double.random(in: 0..<1)) -> String? {
         guard let applied else { return nil }
         let entries = applied.selected.enumerated().map {
             (id: String(format: "vpn%02d", $0.offset + 1), mbps: speeds[$0.element.id]?.mbps,
-             country: countryCode(in: $0.element.name))
+             country: countryCode(in: $0.element.name),
+             preference: records[$0.element.id]?.preference() ?? 1)
         }
         let measured = entries.compactMap(\.mbps).sorted()
         let weighted = SmartRotation.preferFast && measured.count >= 2
@@ -163,7 +165,7 @@ extension Model {
         guard weighted || avoided, !pool.isEmpty else { return nil }
         // Un serveur pas encore mesuré compte comme un serveur moyen
         let typical = measured.isEmpty ? 1 : measured[measured.count / 2]
-        let weights = pool.map { weighted ? max($0.mbps ?? typical, 0.5) : 1 }
+        let weights = pool.map { weighted ? max($0.mbps ?? typical, 0.5) * $0.preference : 1 }
         let total = weights.reduce(0, +)
         guard total > 0 else { return pool.first?.id }
         var target = random * total

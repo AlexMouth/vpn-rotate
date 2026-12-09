@@ -204,6 +204,19 @@ end_waiting() {
   fi
 }
 
+# Coupures passagères tolérées : au-delà de DROP_MAX en DROP_WINDOW secondes, on change
+DROP_MAX=3
+DROP_WINDOW=900
+
+# Note une coupure passagère du tunnel (clé de session). Vrai si elles sont trop nombreuses.
+unstable() {
+  local now kept
+  now=$(date +%s)
+  kept=$(awk -v key="$1" -v since="$((now - DROP_WINDOW))" '$1 == key && $2 >= since' "$DIR/drops" 2>/dev/null)
+  { [ -z "$kept" ] || printf '%s\n' "$kept"; printf '%s %s\n' "$1" "$now"; } > "$DIR/drops"
+  [ "$(wc -l < "$DIR/drops")" -ge "$DROP_MAX" ]
+}
+
 # Vérifie chaque minute le tunnel en cours
 watch_tunnel() {
   local age
@@ -227,8 +240,15 @@ watch_tunnel() {
     count=$((count + 1))
     if [ "$count" -lt 2 ]; then
       echo "$key $count" > "$DIR/no-traffic"
+      # Pas deux minutes de suite, mais des coupures qui reviennent : connexion instable
+      if unstable "$key"; then
+        rm -f "$DIR/no-traffic" "$DIR/drops"
+        has_network && same_session "$SHARE/status" || return 0
+        request_change "connexion instable : $(server_label "$tun_id"), $DROP_MAX coupures en $((DROP_WINDOW / 60)) min, changement demandé"
+      fi
       return 0
     fi
+    rm -f "$DIR/drops"
     rm -f "$DIR/no-traffic"
     has_network && same_session "$SHARE/status" || return 0
     request_change "sans réponse : $(server_label "$tun_id"), Internet ne passe plus, reconnexion demandée"

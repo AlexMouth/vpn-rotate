@@ -307,7 +307,7 @@
 "Le plus rapide à répondre : %@ (%lld ms)" = "Fastest to respond: %@ (%lld ms)";
 "Le premier relevé arrive en moins d'une minute après la connexion." = "The first reading arrives less than a minute after connecting.";
 "Le serveur a changé pendant la mesure : résultat ignoré." = "The server changed during the measurement: result ignored.";
-"Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides. Remplace l'ordre choisi tant que l'app est ouverte." = "The next server is drawn at random, with better odds for the fastest ones. Replaces the chosen order while the app is open.";
+"Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter ou coupent souvent. Remplace l'ordre choisi tant que l'app est ouverte." = "The next server is drawn at random, with better odds for the fastest ones and lower odds for those that take long to connect or drop often. Replaces the chosen order while the app is open.";
 "Le test de toute la rotation demande le VPN en marche, en rotation, avec les réglages appliqués." = "Testing the whole rotation needs the VPN running, in rotation, with the settings applied.";
 "Le tunnel est tombé : votre vraie adresse est visible jusqu'à la reconnexion." = "The tunnel dropped: your real address is visible until it reconnects.";
 "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion." = "The tunnel dropped. The Internet stays blocked until it reconnects.";
@@ -387,7 +387,7 @@
 "Pays inconnu : %@." = "Unknown country: %@.";
 "Pendant un appel" = "During a call";
 "Pendant un gros téléchargement" = "During a large download";
-"Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification." = "Quick check every 5 minutes (100 KB). Below 3 Mbit/s, switch to the next server, with a notification.";
+"Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification. Une connexion qui coupe 3 fois en 15 minutes change aussi de serveur, même si ce réglage est coupé." = "Quick check every 5 minutes (100 KB). Below 3 Mbit/s, switch to the next server, with a notification. A connection that drops 3 times in 15 minutes also switches server, even with this setting off.";
 "Peut sortir par %@, hors du tunnel." = "Can leave through %@, outside the tunnel.";
 "Placez d'abord VPN Rotate dans le dossier Applications, puis ouvrez-la de là." = "First move VPN Rotate to the Applications folder, then open it from there.";
 "Plus de 1,5 Mo/s reçus pendant 30 secondes. Au plus 30 minutes." = "More than 1.5 MB/s received for 30 seconds. 30 minutes at most.";
@@ -810,3 +810,18 @@
 "Aucun ne vient de votre opérateur habituel : %@." = "None comes from your usual provider: %@.";
 "%@. Opérateur sans VPN pas encore connu pour comparer." = "%@. Provider without VPN not known yet to compare.";
 "Changement en %@ s" = "Switched in %@ s";
+"Connexion instable" = "Unstable connection";
+"%@ coupe par moments. Passage au serveur suivant." = "%@ keeps dropping. Switching to the next server.";
+"%@ s" = "%@ s";
+"Connexion" = "Connection";
+"Coupures" = "Drops";
+"Utilisé" = "Used";
+"Remettre à zéro" = "Reset";
+"Afficher les %lld serveurs" = "Show all %lld servers";
+"Bilan des serveurs" = "Server report";
+"Oublier les temps de connexion, coupures et dates d'utilisation notés jusqu'ici" = "Forget the connection times, drops and usage dates recorded so far";
+"Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Les serveurs lents à se connecter ou qui coupent souvent sont moins choisis." = "Connection time: average of the last 10 switches. Drops: over the last 7 days. Servers that are slow to connect or drop often are picked less.";
+"Ne répond plus depuis plusieurs jours" = "Not answering for several days";
+"Coupe souvent" = "Drops often";
+"Lent à se connecter" = "Slow to connect";
+"%@ : à retirer de la rotation ?" = "%@: remove it from the rotation?";

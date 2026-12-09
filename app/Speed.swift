@@ -251,7 +251,7 @@ struct SpeedCard: View {
             Toggle(isOn: $switchWhenSlow) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Changer de serveur si la connexion rame")
-                    Text("Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification.")
+                    Text("Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification. Une connexion qui coupe 3 fois en 15 minutes change aussi de serveur, même si ce réglage est coupé.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -261,7 +261,7 @@ struct SpeedCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Revenir plus souvent sur les serveurs rapides")
                     Text(model.speeds.count >= 2
-                         ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides. Remplace l'ordre choisi tant que l'app est ouverte."
+                         ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter ou coupent souvent. Remplace l'ordre choisi tant que l'app est ouverte."
                          : "Mesurez d'abord au moins 2 serveurs : en attendant, l'ordre choisi s'applique.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
