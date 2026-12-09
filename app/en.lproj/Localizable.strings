@@ -865,3 +865,10 @@
 "stable" = "steady";
 "Par rapport aux %@ d'avant" = "Compared with the previous %@";
 "Données par %@" = "Data per %@";
+
+/* Réglages : rubriques */
+"Rubrique" = "Section";
+"Automatique" = "Automatic";
+"Sécurité" = "Security";
+"App" = "App";
+"Maintenance" = "Maintenance";

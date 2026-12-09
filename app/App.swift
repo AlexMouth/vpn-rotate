@@ -1388,6 +1388,7 @@ struct SettingsPage: View {
     @StateObject private var loginItem = LoginItem()
     @EnvironmentObject var updater: Updater
     @AppStorage(Updater.autoKey) private var autoUpdate = true
+    @AppStorage("settingsTab") private var tab: SettingsTab = .rotation
     private let presets = [5, 10, 15, 30, 60, 120]
 
     private var minutes: Binding<Int> {
@@ -1398,30 +1399,46 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                mode
-                ProfilesCard()
-                if !model.library.single {
-                    frequency
-                    order
-                    ScheduleCard()
-                    if BatteryMode.hasBattery { BatteryCard() }
+                Picker("Rubrique", selection: $tab) {
+                    ForEach(SettingsTab.allCases) { t in
+                        Text(t.label).tag(t)
+                    }
                 }
-                killSwitch
-                LeakCard()
-                SpeedCard()
-                DataCapCard()
-                QuietCard()
-                AppsCard()
-                WiFiCard()
-                notifications
-                menuBarCard
-                hotkeyCard
-                ShortcutsCard()
-                loginCard
-                updates
-                wireGuard
-                backupCard
-                uninstall
+                .pickerStyle(.segmented).labelsHidden()
+                .padding(.bottom, 4)
+                switch tab {
+                case .rotation:
+                    mode
+                    ProfilesCard()
+                    if !model.library.single {
+                        frequency
+                        order
+                    }
+                case .automatic:
+                    if !model.library.single {
+                        ScheduleCard()
+                        if BatteryMode.hasBattery { BatteryCard() }
+                    }
+                    WiFiCard()
+                    QuietCard()
+                    AppsCard()
+                case .security:
+                    killSwitch
+                    LeakCard()
+                    SpeedCard()
+                    DataCapCard()
+                case .app:
+                    notifications
+                    menuBarCard
+                    hotkeyCard
+                    ShortcutsCard()
+                    loginCard
+                case .maintenance:
+                    updates
+                    backupCard
+                    wireGuard
+                    uninstall
+                }
             }
             .frame(maxWidth: 680)
             .padding(24)
@@ -2037,6 +2054,13 @@ struct LogPage: View {
 }
 
 // MARK: - Fenêtre
+
+/// Rubriques de la page Réglages
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case rotation = "Rotation", automatic = "Automatique", security = "Sécurité", app = "App", maintenance = "Maintenance"
+    var id: Self { self }
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
+}
 
 enum Page: String, CaseIterable, Identifiable {
     case home = "Carte", servers = "Serveurs", stats = "Statistiques", settings = "Réglages", log = "Journal"
