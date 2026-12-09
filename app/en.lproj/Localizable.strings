@@ -872,3 +872,37 @@
 "Sécurité" = "Security";
 "App" = "App";
 "Maintenance" = "Maintenance";
+
+/* Réglages : recherche */
+"Rechercher un réglage" = "Search settings";
+"Effacer la recherche" = "Clear search";
+"Aucun réglage ne correspond à « %@ »." = "No setting matches “%@”.";
+"Onglet %@" = "%@ tab";
+
+/* Diagnostic */
+"Diagnostic" = "Diagnostics";
+"Vérifie le service, WireGuard, le tunnel, les DNS, l'IPv6, le blocage, les serveurs et les erreurs récentes. Rien n'est modifié." = "Checks the service, WireGuard, the tunnel, DNS, IPv6, the kill switch, servers and recent errors. Nothing is changed.";
+"Lancer le diagnostic" = "Run diagnostics";
+"Copier le rapport" = "Copy report";
+"Copie le résultat pour le coller dans un message. Les adresses IP sont masquées." = "Copies the result to paste into a message. IP addresses are hidden.";
+"Tout va bien." = "Everything looks fine.";
+"1 problème trouvé." = "1 problem found.";
+"%lld problèmes trouvés." = "%lld problems found.";
+"Service VPN" = "VPN service";
+"Installé." = "Installed.";
+"Pas installé : choisissez vos serveurs puis cliquez sur « Appliquer »." = "Not installed: choose your servers, then click “Apply”.";
+"Scripts du service" = "Service scripts";
+"Plus anciens que l'app : cliquez sur « Appliquer » pour les mettre à jour." = "Older than the app: click “Apply” to update them.";
+"À jour." = "Up to date.";
+"Présent dans l'app." = "Included in the app.";
+"Introuvable : réinstallez l'app depuis la page GitHub." = "Not found: reinstall the app from the GitHub page.";
+"Changements en attente" = "Pending changes";
+"Des réglages modifiés n'ont pas encore été appliqués." = "Some changed settings have not been applied yet.";
+"Tous répondent." = "All are responding.";
+"Ne répondent plus : %@." = "Not responding anymore: %@.";
+"Aucune erreur dans les dernières lignes." = "No errors in the latest lines.";
+"Dernière erreur : %@" = "Latest error: %@";
+"Refusées dans les Réglages Système : l'app ne peut pas vous prévenir." = "Turned off in System Settings: the app cannot alert you.";
+"Autorisées." = "Allowed.";
+"Mise à jour" = "Update";
+"La version %@ est disponible." = "Version %@ is available.";

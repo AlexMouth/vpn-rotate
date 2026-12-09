@@ -1389,6 +1389,45 @@ struct SettingsPage: View {
     @EnvironmentObject var updater: Updater
     @AppStorage(Updater.autoKey) private var autoUpdate = true
     @AppStorage("settingsTab") private var tab: SettingsTab = .rotation
+    @StateObject private var query = Box("")
+    private var searching: Bool { !query.value.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Réglages qui ont un sens dans la situation actuelle
+    private func available(_ item: SettingsItem) -> Bool {
+        switch item {
+        case .frequency, .order, .schedule: !model.library.single
+        case .battery: !model.library.single && BatteryMode.hasBattery
+        default: true
+        }
+    }
+
+    @ViewBuilder private func card(_ item: SettingsItem) -> some View {
+        switch item {
+        case .mode: mode
+        case .profiles: ProfilesCard()
+        case .frequency: frequency
+        case .order: order
+        case .schedule: ScheduleCard()
+        case .battery: BatteryCard()
+        case .wifi: WiFiCard()
+        case .quiet: QuietCard()
+        case .apps: AppsCard()
+        case .killSwitch: killSwitch
+        case .leaks: LeakCard()
+        case .speed: SpeedCard()
+        case .dataCap: DataCapCard()
+        case .notifications: notifications
+        case .menuBar: menuBarCard
+        case .hotkey: hotkeyCard
+        case .shortcuts: ShortcutsCard()
+        case .login: loginCard
+        case .diagnostic: DiagnosticCard()
+        case .updates: updates
+        case .backup: backupCard
+        case .wireGuard: wireGuard
+        case .uninstall: uninstall
+        }
+    }
     private let presets = [5, 10, 15, 30, 60, 120]
 
     private var minutes: Binding<Int> {
@@ -1399,45 +1438,52 @@ struct SettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                Picker("Rubrique", selection: $tab) {
-                    ForEach(SettingsTab.allCases) { t in
-                        Text(t.label).tag(t)
+                HStack(spacing: 12) {
+                    Picker("Rubrique", selection: $tab) {
+                        ForEach(SettingsTab.allCases) { t in
+                            Text(t.label).tag(t)
+                        }
                     }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .disabled(searching)
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("Rechercher un réglage", text: $query.value)
+                            .textFieldStyle(.plain)
+                            .onExitCommand { query.value = "" }
+                        if searching {
+                            Button { query.value = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Effacer la recherche")
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .frame(width: 210)
                 }
-                .pickerStyle(.segmented).labelsHidden()
                 .padding(.bottom, 4)
-                switch tab {
-                case .rotation:
-                    mode
-                    ProfilesCard()
-                    if !model.library.single {
-                        frequency
-                        order
+                if searching {
+                    let found = SettingsItem.allCases.filter { available($0) && $0.matches(query.value) }
+                    if found.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.tertiary)
+                            Text("Aucun réglage ne correspond à « \(query.value) ».").foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
-                case .automatic:
-                    if !model.library.single {
-                        ScheduleCard()
-                        if BatteryMode.hasBattery { BatteryCard() }
+                    ForEach(found) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Onglet \(item.tab.label)").font(.caption).foregroundStyle(.secondary)
+                                .padding(.leading, 4)
+                            card(item)
+                        }
                     }
-                    WiFiCard()
-                    QuietCard()
-                    AppsCard()
-                case .security:
-                    killSwitch
-                    LeakCard()
-                    SpeedCard()
-                    DataCapCard()
-                case .app:
-                    notifications
-                    menuBarCard
-                    hotkeyCard
-                    ShortcutsCard()
-                    loginCard
-                case .maintenance:
-                    updates
-                    backupCard
-                    wireGuard
-                    uninstall
+                } else {
+                    ForEach(SettingsItem.allCases.filter { $0.tab == tab && available($0) }) { item in
+                        card(item)
+                    }
                 }
             }
             .frame(maxWidth: 680)
@@ -2060,6 +2106,65 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case rotation = "Rotation", automatic = "Automatique", security = "Sécurité", app = "App", maintenance = "Maintenance"
     var id: Self { self }
     var label: String { String(localized: String.LocalizationValue(rawValue)) }
+}
+
+/// Chaque carte des Réglages, dans l'ordre d'affichage, avec ses mots-clés de recherche
+enum SettingsItem: String, CaseIterable, Identifiable {
+    case mode = "Mode de connexion", profiles = "Profils", frequency = "Fréquence de rotation", order = "Ordre des serveurs"
+    case schedule = "Horaires", battery = "Mode batterie", wifi = "Réseaux Wi-Fi", quiet = "Ne pas déranger", apps = "Apps et réveil"
+    case killSwitch = "Blocage hors VPN", leaks = "Vérifier les fuites", speed = "Débit des serveurs", dataCap = "Limite de données"
+    case notifications = "Notifications", menuBar = "Barre des menus", hotkey = "Raccourci clavier", shortcuts = "Raccourcis"
+    case login = "Ouverture automatique"
+    case diagnostic = "Diagnostic", updates = "Mises à jour", backup = "Sauvegarde", wireGuard = "WireGuard"
+    case uninstall = "Désinstaller le service"
+    var id: Self { self }
+
+    var tab: SettingsTab {
+        switch self {
+        case .mode, .profiles, .frequency, .order: .rotation
+        case .schedule, .battery, .wifi, .quiet, .apps: .automatic
+        case .killSwitch, .leaks, .speed, .dataCap: .security
+        case .notifications, .menuBar, .hotkey, .shortcuts, .login: .app
+        case .diagnostic, .updates, .backup, .wireGuard, .uninstall: .maintenance
+        }
+    }
+
+    /// Mots en plus du titre, en français et en anglais
+    private var keywords: String {
+        switch self {
+        case .mode: "rotation serveur unique single server connection"
+        case .profiles: "profil maison travail streaming home work profile"
+        case .frequency: "rythme minutes intervalle durée changer interval frequency"
+        case .order: "aléatoire hasard pays suite random country order"
+        case .schedule: "nuit heure plage horaire night schedule time"
+        case .battery: "batterie secteur énergie battery power"
+        case .wifi: "wifi réseau maison câble network home ethernet"
+        case .quiet: "appel téléchargement micro caméra call download do not disturb"
+        case .apps: "app veille réveil pause sleep wake"
+        case .killSwitch: "kill switch blocage coupure sécurité block protection"
+        case .leaks: "fuite dns ipv6 adresse leak address test"
+        case .speed: "débit vitesse rapide lent cloudflare speed fast slow latency temps de réponse"
+        case .dataCap: "données go forfait limite quota data cap gb"
+        case .notifications: "alerte prévenir résumé semaine mois alert notify summary weekly monthly"
+        case .menuBar: "icône couleur compte à rebours menu bar icon countdown"
+        case .hotkey: "clavier touche raccourci keyboard shortcut hotkey"
+        case .shortcuts: "applescript raccourcis siri shortcuts automation"
+        case .login: "démarrage ouverture session login startup launch"
+        case .diagnostic: "problème panne vérifier rapport erreur santé problem check report error health"
+        case .updates: "version mise à jour github update"
+        case .backup: "sauvegarde restaurer exporter importer fichier backup restore export import"
+        case .wireGuard: "wireguard wg tunnel"
+        case .uninstall: "supprimer désinstaller retirer remove uninstall delete"
+        }
+    }
+
+    /// Vrai si chaque mot cherché se trouve dans le titre (français ou traduit) ou les mots-clés
+    func matches(_ query: String) -> Bool {
+        let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let haystack = fold([rawValue, String(localized: String.LocalizationValue(rawValue)), keywords, tab.label].joined(separator: " "))
+        let words = fold(query).split(whereSeparator: \.isWhitespace)
+        return !words.isEmpty && words.allSatisfy { haystack.contains($0) }
+    }
 }
 
 enum Page: String, CaseIterable, Identifiable {
