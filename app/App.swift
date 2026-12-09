@@ -309,6 +309,7 @@ struct DashboardView: View {
         let canRecenter = serversOpen || showCircuit || coordinate != nil
         return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines,
                         heat: serversOpen || showCircuit ? [:] : heat,
+                        heatTime: serversOpen || showCircuit ? [:] : model.countryWeek.filter { $0.value > 0 },
                         recenter: canRecenter ? recenter : nil) { project in
             if serversOpen {
                 ForEach(serverCountries, id: \.self) { code in
@@ -379,7 +380,9 @@ struct DashboardView: View {
         let top = model.countryWeek.filter { $0.value >= 60 }.sorted { $0.value > $1.value }.prefix(3)
         if !top.isEmpty {
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 3).fill(heatColor.opacity(0.6)).frame(width: 12, height: 12)
+                RoundedRectangle(cornerRadius: 3).fill(heatColor.opacity(heatOpacity(0.5)))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(heatColor, lineWidth: 1))
+                    .frame(width: 12, height: 12)
                 ForEach(Array(top), id: \.key) { code, seconds in
                     Text(verbatim: "\(flag(code)) \(hoursText(seconds))")
                         .help(countryName(code))
@@ -392,12 +395,7 @@ struct DashboardView: View {
         }
     }
 
-    private func hoursText(_ seconds: Double) -> String {
-        let hours = seconds / 3600
-        if hours >= 10 { return "\(Int(hours.rounded())) h" }
-        if hours >= 1 { return String(format: "%.1f h", hours) }
-        return "\(max(1, Int((seconds / 60).rounded()))) min"
-    }
+    private func hoursText(_ seconds: Double) -> String { timeSpentText(seconds) }
 
     /// Pays des serveurs de la liste, chacun une fois
     private var serverCountries: [String] {

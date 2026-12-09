@@ -205,7 +205,18 @@ private let ocean = Color(red: 0.06, green: 0.07, blue: 0.11)
 private let landColor = Color(red: 0.16, green: 0.17, blue: 0.23)
 private let borderColor = Color(red: 0.27, green: 0.29, blue: 0.37)
 /// Pays où le VPN est passé : plus foncé, plus de temps
-let heatColor = Color(red: 0.55, green: 0.45, blue: 1.0)
+let heatColor = Color(red: 0.62, green: 0.5, blue: 1.0)
+
+/// Teinte d'un pays selon son temps (0 à 1) : même le moins utilisé se distingue du reste
+func heatOpacity(_ value: Double) -> Double { 0.38 + 0.5 * value }
+
+/// Temps passé, court : « 45 min », « 3.5 h », « 12 h »
+func timeSpentText(_ seconds: Double) -> String {
+    let hours = seconds / 3600
+    if hours >= 10 { return "\(Int(hours.rounded())) h" }
+    if hours >= 1 { return String(format: "%.1f h", hours) }
+    return "\(max(1, Int((seconds / 60).rounded()))) min"
+}
 
 // MARK: - Caméra
 
@@ -348,18 +359,23 @@ struct WorldMap<Overlay: View>: View {
     let lines: [MapLine]
     /// Pays teintés selon le temps passé, de 0 à 1
     let heat: [String: Double]
+    /// Temps passé dans chaque pays teinté, en secondes, affiché au survol
+    let heatTime: [String: Double]
     /// Recentrer : rangé avec le zoom quand il y a de quoi recentrer
     let recenter: (() -> Void)?
     let overlay: (MapProjection) -> Overlay
+    /// Pays teinté sous la souris, et où est la souris
+    @StateObject private var hovered = Box<HoveredCountry?>(nil)
 
     init(controller: WorldMapController, highlight: String?, preview: String? = nil, lines: [MapLine],
-         heat: [String: Double] = [:], recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
+         heat: [String: Double] = [:], heatTime: [String: Double] = [:], recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
         self.controller = controller
         camera = controller.camera
         self.highlight = highlight
         self.preview = preview
         self.lines = lines
         self.heat = heat
+        self.heatTime = heatTime
         self.recenter = recenter
         self.overlay = overlay
     }
@@ -369,7 +385,13 @@ struct WorldMap<Overlay: View>: View {
             let free = controller.free
             ZStack(alignment: .topLeading) {
                 WorldCanvas(camera: camera.value, center: CGPoint(x: free.midX, y: free.midY),
-                            highlight: highlight, preview: preview, lines: lines, heat: heat, overlay: overlay)
+                            highlight: highlight, preview: preview, lines: lines, heat: heat,
+                            hoveredHeat: hovered.value?.code, overlay: overlay)
+                if let hovered = hovered.value, let seconds = heatTime[hovered.code] {
+                    countryTip(hovered.code, seconds)
+                        .position(x: hovered.point.x, y: hovered.point.y - 30)
+                        .allowsHitTesting(false)
+                }
                 zoomButtons.fixedSize()
                     .position(x: free.maxX - 26, y: free.minY + (recenter == nil ? 48 : 64))
             }
@@ -380,7 +402,14 @@ struct WorldMap<Overlay: View>: View {
                 controller.zoom(by: 1, around: value.location, animated: true)
             })
             .onContinuousHover { phase in
-                if case .active(let point) = phase { controller.hover = point } else { controller.hover = nil }
+                if case .active(let point) = phase {
+                    controller.hover = point
+                    let next = country(at: point).map { HoveredCountry(code: $0, point: point) }
+                    if next != hovered.value { hovered.value = next }
+                } else {
+                    controller.hover = nil
+                    if hovered.value != nil { hovered.value = nil }
+                }
             }
             .onChange(of: proxy.frame(in: .global), initial: true) { controller.measure(full: proxy.frame(in: .global)) }
         }
@@ -397,6 +426,27 @@ struct WorldMap<Overlay: View>: View {
         .onDisappear { controller.stopScrolling() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Carte du monde")
+    }
+
+    /// Pays teinté sous ce point de l'écran, sur n'importe quelle copie du monde
+    private func country(at point: CGPoint) -> String? {
+        guard !heatTime.isEmpty, controller.free.contains(point) else { return nil }
+        let camera = camera.value, center = controller.center, s = camera.scale
+        var x = camera.x + (point.x - center.x) / s
+        x -= floor(x)
+        let world = CGPoint(x: x, y: camera.y + (point.y - center.y) / s)
+        return heatTime.keys.first { CountryShapes.shared.path($0)?.contains(world) == true }
+    }
+
+    private func countryTip(_ code: String, _ seconds: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: "\(flag(code)) \(countryName(code))").font(.callout.weight(.semibold))
+            Text("\(timeSpentText(seconds)) connecté ces 7 derniers jours")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .glassPanel(RoundedRectangle(cornerRadius: 8, style: .continuous), shadow: 5)
     }
 
     private var drag: some Gesture {
@@ -455,6 +505,11 @@ struct WorldMap<Overlay: View>: View {
     }
 }
 
+private struct HoveredCountry: Equatable {
+    let code: String
+    let point: CGPoint
+}
+
 /// Le dessin et les repères, interpolés ensemble quand la caméra s'anime
 private struct WorldCanvas<Overlay: View>: View, Animatable {
     var camera: MapCamera
@@ -463,6 +518,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     let preview: String?
     let lines: [MapLine]
     let heat: [String: Double]
+    let hoveredHeat: String?
     let overlay: (MapProjection) -> Overlay
 
     var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
@@ -474,7 +530,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
         ZStack {
             // Redessiné seulement quand la carte change, pas à chaque mise à jour de l'accueil
             MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lines: lines,
-                     heat: heat).equatable()
+                     heat: heat, hoveredHeat: hoveredHeat).equatable()
             overlay(MapProjection(camera: camera, center: center))
         }
     }
@@ -487,11 +543,12 @@ private struct MapLayer: View, Equatable {
     let preview: String?
     let lines: [MapLine]
     let heat: [String: Double]
+    let hoveredHeat: String?
 
     var body: some View {
         let camera = camera, center = center
         let shapes = CountryShapes.shared
-        let heated = heat.compactMap { code, value in shapes.path(code).map { ($0, value) } }
+        let heated = heat.compactMap { code, value in shapes.path(code).map { ($0, value, code == hoveredHeat) } }
         let highlighted = highlight.flatMap(shapes.path)
         let previewed = preview == highlight ? nil : preview.flatMap(shapes.path)
         let traced = lines.map { ($0, $0.path) }
@@ -515,8 +572,11 @@ private struct MapLayer: View, Equatable {
                     c.fill(tile.path, with: .color(landColor))
                     c.stroke(tile.path, with: .color(borderColor), lineWidth: 0.6 / s)
                 }
-                for (path, value) in heated where path.boundingRect.intersects(visible) {
-                    c.fill(path, with: .color(heatColor.opacity(0.18 + 0.5 * value)))
+                for (path, value, hovered) in heated where path.boundingRect.intersects(visible) {
+                    c.fill(path, with: .color(heatColor.opacity(hovered ? 0.95 : heatOpacity(value))))
+                    // Contour net : la frontière avec les pays non visités se voit même en clair
+                    c.stroke(path, with: .color(hovered ? .white : heatColor.opacity(0.9)),
+                             lineWidth: (hovered ? 1.5 : 1) / s)
                 }
                 if let highlighted, highlighted.boundingRect.intersects(visible) {
                     c.fill(highlighted, with: .color(VPNState.connected.color.opacity(0.4)))
