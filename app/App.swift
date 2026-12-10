@@ -668,6 +668,10 @@ struct ServersView: View {
     /// Texte cherché dans la liste
     @StateObject private var search = Box("")
     @StateObject private var confirmTwins = Box(false)
+    /// Serveurs de la liste en cours de création, et son nom
+    @StateObject private var newList = Box<[UUID]?>(nil)
+    @StateObject private var listName = Box("")
+    @StateObject private var managingLists = Box(false)
     /// Ancien réglage, gardé tant que le regroupement n'a pas été choisi
     @AppStorage("groupByCountry") private var byCountry = false
     @AppStorage(ServerSort.key) private var sortValue = ServerSort.rotation.rawValue
@@ -722,6 +726,13 @@ struct ServersView: View {
         .modifier(ProviderPrompt(server: naming, text: providerText) { server, name in
             binding(server).wrappedValue.provider = name
         })
+        .modifier(NewListPrompt(servers: newList, text: listName) { servers, name in
+            if model.saveList(named: name, servers: servers),
+               let list = model.serverLists.first(where: { $0.name.caseInsensitiveCompare(ServerList.clean(name)) == .orderedSame }) {
+                filter.value = .list(list.id, list.name)
+            }
+        })
+        .sheet(isPresented: $managingLists.value) { ServerListsSheet() }
         .confirmationDialog("Retirer « \(removal.value?.name ?? "") » ?",
                             isPresented: Binding(get: { removal.value != nil },
                                                  set: { if !$0 { removal.value = nil } }),
@@ -906,7 +917,17 @@ struct ServersView: View {
         }
     }
 
-    private var groups: ServerGroups { ServerGroups(model.library.servers, frozen: frozen.value) }
+    private var groups: ServerGroups {
+        var groups = ServerGroups(model.library.servers, frozen: frozen.value)
+        groups.lists = model.serverLists
+        return groups
+    }
+
+    /// Demande un nom, puis crée une liste avec ces serveurs
+    private func askNewList(_ servers: [Server]) {
+        listName.value = ""
+        newList.value = servers.map(\.id)
+    }
 
     private var sort: ServerSort { ServerSort(rawValue: sortValue) ?? .rotation }
     private var scores: [UUID: Double] { model.scores }
@@ -955,6 +976,9 @@ struct ServersView: View {
                                               set: { filter.value = $0 })) {
             Text(ServerGroup.all.title).tag(ServerGroup.all)
             if groups.hasFavorites { Text(ServerGroup.favorites.title).tag(ServerGroup.favorites) }
+            if !groups.listGroups.isEmpty {
+                Section("Mes listes") { ForEach(groups.listGroups, id: \.self) { Text($0.title).tag($0) } }
+            }
             if !groups.continents.isEmpty {
                 Section("Continents") { ForEach(groups.continents, id: \.self) { Text($0.title).tag($0) } }
             }
@@ -979,9 +1003,18 @@ struct ServersView: View {
     /// Serveurs de la rotation. Comme les autres réglages, rien ne change avant de les appliquer.
     @ViewBuilder private var rotationChoices: some View {
         // Pays à jour, même si un nom est en cours de modification
-        let groups = ServerGroups(model.library.servers)
+        var groups = ServerGroups(model.library.servers)
+        let _ = groups.lists = model.serverLists
         Button("Tout cocher") { model.library.setRotation(groups.servers, .only) }
         Button("Tout décocher") { model.library.setRotation([], .only) }
+        Section("Mes listes") {
+            ForEach(groups.listGroups, id: \.self) { onlyButton($0, groups) }
+            Button("Enregistrer les serveurs cochés comme liste…") {
+                askNewList(model.library.servers.filter(\.enabled))
+            }
+            .disabled(model.enabledCount == 0)
+            Button("Gérer les listes…") { managingLists.value = true }
+        }
         Section("Utiliser seulement") {
             onlyButton(.favorites, groups)
             ForEach(groups.continents, id: \.self) { onlyButton($0, groups) }
@@ -1163,6 +1196,16 @@ struct ServersView: View {
             }
             Button(server.favorite ? "Retirer des favoris" : "Ajouter aux favoris") {
                 binding.wrappedValue.favorite.toggle()
+            }
+            Menu("Listes") {
+                ForEach(model.serverLists) { list in
+                    Toggle(list.name, isOn: Binding(get: { list.servers.contains(server.id) },
+                                                    set: { _ in model.toggle(server, in: list) }))
+                }
+                if !model.serverLists.isEmpty { Divider() }
+                Button("Nouvelle liste avec ce serveur…") { askNewList([server]) }
+                    .disabled(model.serverLists.count >= ServerList.limit)
+                Button("Gérer les listes…") { managingLists.value = true }
             }
             Divider()
             providerMenu(server, binding)

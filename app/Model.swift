@@ -351,6 +351,8 @@ final class Model: ObservableObject {
     var snoozeUntil: Date?
     /// « Garder ce serveur » jusqu'à cette heure (gardé si l'app redémarre)
     @Published var profiles: [Profile] = Profile.load() { didSet { if profiles != oldValue { Profile.save(profiles) } } }
+    /// Listes de serveurs (ServerLists.swift)
+    @Published var serverLists: [ServerList] = ServerList.load() { didSet { if serverLists != oldValue { ServerList.save(serverLists) } } }
     @Published var keepUntil: Date? = KeepServer.load() { didSet { if keepUntil != oldValue { KeepServer.save(keepUntil) } } }
     /// Changement déjà annoncé (par l'heure du dernier changement)
     var upcomingWarned: Date?
@@ -632,6 +634,8 @@ final class Model: ObservableObject {
         var lists: [String: [String]]?
         /// Ajouté en 2.26
         var profiles: [Profile]?
+        /// Ajouté en 2.36
+        var serverLists: [ServerList]?
     }
     private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
@@ -670,7 +674,8 @@ final class Model: ObservableObject {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences,
-                                                    numbers: numbers, lists: lists, profiles: profiles))
+                                                    numbers: numbers, lists: lists, profiles: profiles,
+                                                    serverLists: serverLists))
             try data.write(to: url, options: .atomic)
             // Contient les clés des serveurs : lisible seulement par vous
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -750,6 +755,13 @@ final class Model: ObservableObject {
                 var kept = profile
                 kept.name = Profile.clean(profile.name)
                 kept.minutes = min(1440, max(1, profile.minutes))
+                return kept
+            }.filter { !$0.name.isEmpty }
+        }
+        if let saved = backup.serverLists {
+            serverLists = Array(saved.prefix(ServerList.limit)).map { list in
+                var kept = list
+                kept.name = ServerList.clean(list.name)
                 return kept
             }.filter { !$0.name.isEmpty }
         }

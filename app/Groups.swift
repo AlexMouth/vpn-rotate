@@ -17,6 +17,8 @@ enum ServerGroup: Hashable {
     case kind(ServerKind)
     /// Serveurs avec exactement ces types (aucun : standard)
     case kinds([ServerKind])
+    /// Liste de l'utilisateur (son nom, pour l'afficher)
+    case list(UUID, String)
 
     var title: String {
         switch self {
@@ -31,6 +33,7 @@ enum ServerGroup: Hashable {
         case .kind(let kind): kind.title
         case .kinds([]): String(localized: "Standard")
         case .kinds(let kinds): kinds.map(\.title).joined(separator: " + ")
+        case .list(_, let name): name
         }
     }
 }
@@ -76,6 +79,8 @@ struct ServerGroups {
     let servers: [Server]
     /// Pays de chaque serveur ("" : inconnu)
     let places: [UUID: String]
+    /// Listes de l'utilisateur
+    var lists: [ServerList] = []
 
     /// `frozen` : pays à garder pour ces serveurs, même si leur nom vient de changer
     init(_ servers: [Server], frozen: [UUID: String] = [:]) {
@@ -97,6 +102,7 @@ struct ServerGroups {
             case .provider(let name): (server.provider ?? "") == name
             case .kind(let kind): server.kindList.contains(kind)
             case .kinds(let kinds): server.kindList == kinds
+            case .list(let id, _): lists.first { $0.id == id }?.servers.contains(server.id) ?? false
             }
         }
     }
@@ -194,7 +200,20 @@ struct ServerGroups {
     var hasFavorites: Bool { servers.contains(where: \.favorite) }
 
     /// Ce groupe, ou toute la liste s'il n'a plus aucun serveur
-    func existing(_ group: ServerGroup) -> ServerGroup { members(group).isEmpty ? .all : group }
+    func existing(_ group: ServerGroup) -> ServerGroup {
+        // Une liste renommée garde sa place, avec son nouveau nom
+        if case .list(let id, _) = group {
+            guard let list = lists.first(where: { $0.id == id }) else { return .all }
+            let current = ServerGroup.list(list.id, list.name)
+            return members(current).isEmpty ? .all : current
+        }
+        return members(group).isEmpty ? .all : group
+    }
+
+    /// Listes de l'utilisateur qui ont au moins un serveur
+    var listGroups: [ServerGroup] {
+        lists.map { ServerGroup.list($0.id, $0.name) }.filter { !members($0).isEmpty }
+    }
 
     private func sorted(_ codes: Set<String>, by name: (String) -> String) -> [String] {
         codes.sorted { name($0).compare(name($1), locale: french) == .orderedAscending }

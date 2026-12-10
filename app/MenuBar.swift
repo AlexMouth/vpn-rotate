@@ -189,6 +189,14 @@ struct MenuBarMenu: View {
             .disabled(model.busy)
         }
 
+        if !model.library.single, model.serverLists.contains(where: { $0.members(model.library).count >= 2 }) {
+            Menu(model.serverLists.first { $0.matches(model.library) }.map { String(localized: "Liste : \($0.name)") }
+                 ?? String(localized: "Liste")) {
+                ServerListChoices(model: model)
+            }
+            .disabled(model.busy)
+        }
+
         if model.installed {
             Menu("Mettre en pause") { PauseChoices(model: model) }.disabled(!model.canPause)
             Button("Arrêter le VPN") { model.stop() }.disabled(model.busy)

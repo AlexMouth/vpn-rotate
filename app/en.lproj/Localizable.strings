@@ -906,3 +906,31 @@
 "Autorisées." = "Allowed.";
 "Mise à jour" = "Update";
 "La version %@ est disponible." = "Version %@ is available.";
+
+/* Listes de serveurs */
+"Mes listes" = "My lists";
+"Listes" = "Lists";
+"Liste" = "List";
+"Liste : %@" = "List: %@";
+"Supprimer" = "Delete";
+"Créer" = "Create";
+"En cours" = "In use";
+"%lld listes au maximum." = "%lld lists at most.";
+"La liste « %@ » a moins de 2 serveurs encore dans l'app." = "The list “%@” has fewer than 2 servers still in the app.";
+"Des groupes de serveurs à vous. Choisissez-en une pour faire tourner le VPN seulement sur ses serveurs." = "Your own groups of servers. Pick one to rotate the VPN only through its servers.";
+"Aucune liste" = "No lists";
+"Faites un clic droit sur un serveur, menu « Listes », ou utilisez le bouton de la rotation pour enregistrer les serveurs cochés." = "Right-click a server and use the “Lists” menu, or use the rotation button to save the checked servers.";
+"Glissez les lignes pour changer l'ordre. Rien ne change dans la rotation avant « Utiliser »." = "Drag rows to reorder. Nothing changes in the rotation until you click “Use”.";
+"Supprimer la liste « %@ » ?" = "Delete the list “%@”?";
+"Seule la liste disparaît : ses serveurs restent dans l'app." = "Only the list goes away: its servers stay in the app.";
+"La rotation utilise cette liste" = "The rotation uses this list";
+"Il faut au moins 2 serveurs" = "At least 2 servers are needed";
+"Faire tourner le VPN seulement sur ces serveurs" = "Rotate the VPN only through these servers";
+"Supprimer la liste" = "Delete list";
+"Supprimer la liste %@" = "Delete list %@";
+"Nouvelle liste" = "New list";
+"Nom de la liste" = "List name";
+"%lld serveurs. Une liste du même nom est remplacée." = "%lld servers. A list with the same name is replaced.";
+"Enregistrer les serveurs cochés comme liste…" = "Save checked servers as a list…";
+"Gérer les listes…" = "Manage lists…";
+"Nouvelle liste avec ce serveur…" = "New list with this server…";
