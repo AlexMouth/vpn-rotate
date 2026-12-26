@@ -121,6 +121,7 @@ struct ServerReportCard: View {
         let enabled: Bool
         let score: Double?
         let mbps: Double?
+        let loss: Double?
         let record: ServerRecord?
         let failure: ServerFailures?
     }
@@ -129,6 +130,7 @@ struct ServerReportCard: View {
         let scores = model.scores
         return model.library.servers.map {
             Row(id: $0.id, name: $0.name, enabled: $0.enabled, score: scores[$0.id], mbps: model.speeds[$0.id]?.mbps,
+                loss: model.speeds[$0.id]?.loss,
                 record: model.records[$0.id], failure: model.failures[$0.id])
         }
         // Les serveurs utilisés d'abord, les mieux notés en tête
@@ -152,7 +154,7 @@ struct ServerReportCard: View {
                         .help("Oublier les temps de connexion, coupures et dates d'utilisation notés jusqu'ici")
                 }
             }
-            Text("Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Les serveurs lents à se connecter ou qui coupent souvent sont moins choisis.")
+            Text("Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Pertes : données perdues en route au dernier test de débit. Les serveurs lents à se connecter, qui coupent souvent ou perdent des données sont moins choisis.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
@@ -160,6 +162,7 @@ struct ServerReportCard: View {
                     Text("Serveur")
                     Text("Note")
                     Text("Débit")
+                    Text("Pertes").help("Données perdues en route pendant le dernier test de débit")
                     Text("Connexion")
                     Text("Coupures")
                     Text("Utilisé")
@@ -182,6 +185,7 @@ struct ServerReportCard: View {
                             if let score = row.score { ScoreLabel(score: score) } else { Text("—").foregroundStyle(.tertiary) }
                         }
                         cell(row.mbps.map { SpeedResult.text($0) })
+                        cell(row.loss.map { "\(SpeedResult.lossPercent($0)) %" })
                         cell(row.record?.averageSwitch.map {
                             String(localized: "\($0.formatted(.number.precision(.fractionLength(1)))) s")
                         })

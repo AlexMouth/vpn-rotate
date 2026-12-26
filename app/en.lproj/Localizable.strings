@@ -305,7 +305,7 @@
 "Le plus rapide à répondre : %@ (%lld ms)" = "Fastest to respond: %@ (%lld ms)";
 "Le premier relevé arrive en moins d'une minute après la connexion." = "The first reading arrives less than a minute after connecting.";
 "Le serveur a changé pendant la mesure : résultat ignoré." = "The server changed during the measurement: result ignored.";
-"Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter ou coupent souvent. Remplace l'ordre choisi tant que l'app est ouverte." = "The next server is drawn at random, with better odds for the fastest ones and lower odds for those that take long to connect or drop often. Replaces the chosen order while the app is open.";
+"Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter, coupent souvent ou perdent des données. Remplace l'ordre choisi tant que l'app est ouverte." = "The next server is drawn at random, with better odds for the fastest ones and lower odds for those that take long to connect, drop often or lose data. Replaces the chosen order while the app is open.";
 "Le test de toute la rotation demande le VPN en marche, en rotation, avec les réglages appliqués." = "Testing the whole rotation needs the VPN running, in rotation, with the settings applied.";
 "Le tunnel est tombé : votre vraie adresse est visible jusqu'à la reconnexion." = "The tunnel dropped: your real address is visible until it reconnects.";
 "Le tunnel est tombé. Internet reste bloqué jusqu'à la reconnexion." = "The tunnel dropped. The Internet stays blocked until it reconnects.";
@@ -562,7 +562,7 @@
 "Valeur" = "Value";
 "Version %@ disponible" = "Version %@ available";
 "Version installée : %@. Les nouvelles versions viennent des Releases GitHub du projet." = "Installed version: %@. New versions come from the project's GitHub Releases.";
-"Vitesse réelle de téléchargement à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur." = "Real download speed through each server, using Cloudflare's speed test. About 40 MB per server.";
+"Vitesse réelle de téléchargement et données perdues à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur." = "Real download speed and data lost through each server, using Cloudflare's speed test. About 40 MB per server.";
 "Voir sur GitHub" = "View on GitHub";
 "Votre position" = "Your location";
 "Votre position, relevée la dernière fois que le VPN était arrêté" = "Your location, recorded the last time the VPN was stopped";
@@ -715,7 +715,7 @@
 "Aller dans un pays" = "Go to a country";
 "Hors rotation (serveur unique)" = "Outside the rotation (single server)";
 "Note" = "Score";
-"Note sur 5 : débit (la moitié), temps de réponse et pannes récentes, comparés aux meilleurs serveurs de votre liste" = "Score out of 5: speed (half of it), response time and recent failures, compared with the best servers in your list";
+"Note sur 5 : débit (la moitié), temps de réponse et pannes récentes, comparés aux meilleurs serveurs de votre liste. Les données perdues en route la font baisser." = "Score out of 5: speed (half of it), response time and recent failures, compared with the best servers in your list. Data lost on the way lowers it.";
 "Note : %@ sur 5" = "Score: %@ out of 5";
 "Limite de données" = "Data limit";
 "Pour un forfait ou un abonnement VPN limité : une notification à 80 % puis à 100 % du mois. Rien n'est coupé." = "For a limited plan or VPN subscription: a notification at 80% then 100% of the month. Nothing is cut off.";
@@ -819,7 +819,7 @@
 "Afficher les %lld serveurs" = "Show all %lld servers";
 "Bilan des serveurs" = "Server report";
 "Oublier les temps de connexion, coupures et dates d'utilisation notés jusqu'ici" = "Forget the connection times, drops and usage dates recorded so far";
-"Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Les serveurs lents à se connecter ou qui coupent souvent sont moins choisis." = "Connection time: average of the last 10 switches. Drops: over the last 7 days. Servers that are slow to connect or drop often are picked less.";
+"Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Pertes : données perdues en route au dernier test de débit. Les serveurs lents à se connecter, qui coupent souvent ou perdent des données sont moins choisis." = "Connection time: average of the last 10 switches. Drops: over the last 7 days. Loss: data lost on the way in the last speed test. Servers that are slow to connect, drop often or lose data are picked less.";
 "Ne répond plus depuis plusieurs jours" = "Not answering for several days";
 "Coupe souvent" = "Drops often";
 "Lent à se connecter" = "Slow to connect";
@@ -1008,3 +1008,10 @@
 "Temps de changement : %lld changements, moyenne %@." = "Switch time: %lld changes, average %@.";
 "%lld changements" = "%lld changes";
 "1 changement" = "1 change";
+
+/* v2.42 : données perdues en route */
+"Pertes" = "Loss";
+"aucune perte" = "no loss";
+"%lld %% de pertes" = "%lld%% loss";
+"Données perdues en route pendant le dernier test de débit" = "Data lost on the way during the last speed test";
+"Données perdues en route pendant le dernier test de débit. À partir de 2 %, les appels et les jeux peuvent sauter. Si tous les serveurs en perdent, cela vient plutôt de votre connexion." = "Data lost on the way during the last speed test. From 2%, calls and games may stutter. If every server loses some, your own connection is the likely cause.";

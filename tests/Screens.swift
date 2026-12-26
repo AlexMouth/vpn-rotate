@@ -303,7 +303,7 @@ enum Screens {
         }
         model.latencyDate = now.addingTimeInterval(-600)
         for (server, mbps) in zip(servers, [310.0, 742, 88, 205, 64, 280]) {
-            model.speeds[server.id] = SpeedResult(mbps: mbps, date: now.addingTimeInterval(-7200), ms: 25)
+            model.speeds[server.id] = SpeedResult(mbps: mbps, date: now.addingTimeInterval(-7200), ms: 25, loss: mbps == 64 ? 0.06 : mbps == 88 ? 0.01 : 0)
             model.speedHistory[server.id] = (0..<8).map {
                 SpeedPoint(date: now.addingTimeInterval(Double($0 - 8) * 86400), mbps: mbps * (0.8 + Double($0 % 3) * 0.1), ms: 20 + Double($0))
             }

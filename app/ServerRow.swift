@@ -73,6 +73,9 @@ extension ServersView {
                 HStack(spacing: 12) {
                     if let score = scores[server.id] { ScoreLabel(score: score) }
                     if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
+                    if let loss = model.speeds[server.id]?.loss, loss >= SpeedResult.badLoss {
+                        LossLabel(loss: loss).font(.callout)
+                    }
                 }
                 .fixedSize()
             }

@@ -8,6 +8,8 @@ struct SpeedResult: Codable, Equatable {
     var date: Date
     /// Temps de réponse en millisecondes (absent des mesures faites avant la v2.21)
     var ms: Double?
+    /// Part des données perdues en route, de 0 à 1 (absente avant la v2.42, ou si elle n'a pas pu être mesurée)
+    var loss: Double?
 
     private static let key = "serverSpeeds"
 
@@ -27,16 +29,28 @@ struct SpeedResult: Codable, Equatable {
     }
 
     static func msText(_ ms: Double) -> String { String(format: "%.0f ms", ms) }
+
+    /// À partir de 2 %, les appels et les jeux commencent à sauter
+    static let badLoss = 0.02
+
+    static func lossPercent(_ loss: Double) -> Int { Int((loss * 100).rounded()) }
+
+    static func lossText(_ loss: Double) -> String {
+        let percent = lossPercent(loss)
+        return percent == 0 ? String(localized: "aucune perte") : String(localized: "\(percent) % de pertes")
+    }
 }
 
-/// Résultat d'une mesure : débit et temps de réponse
+/// Résultat d'une mesure : débit, temps de réponse et pertes
 struct SpeedSample {
     var mbps: Double
     var ms: Double?
+    var loss: Double?
 
     var text: String {
-        guard let ms else { return SpeedResult.text(mbps) }
-        return String(localized: "\(SpeedResult.text(mbps)), réponse en \(SpeedResult.msText(ms))")
+        let speed = ms.map { String(localized: "\(SpeedResult.text(mbps)), réponse en \(SpeedResult.msText($0))") }
+            ?? SpeedResult.text(mbps)
+        return loss.map { "\(speed), \(SpeedResult.lossText($0))" } ?? speed
     }
 }
 
@@ -45,9 +59,10 @@ enum SpeedProbe {
     static let base = ProcessInfo.processInfo.environment["VPNROTATE_SPEED_URL"]
         ?? "https://speed.cloudflare.com/__down"
 
-    /// Temps de réponse, puis téléchargement par morceaux de 5 Mo pendant environ 8 secondes (40 Mo au plus).
+    /// Temps de réponse, pertes, puis téléchargement par morceaux de 5 Mo pendant environ 8 secondes (40 Mo au plus).
+    /// Les pertes sont comptées avant : le téléchargement remplit la connexion et en causerait lui-même.
     /// nil : échec.
-    static func measure(seconds: Double = 8, maxBytes: Int = 40_000_000) async -> SpeedSample? {
+    static func measure(seconds: Double = 8, maxBytes: Int = 40_000_000, countLoss: Bool = true) async -> SpeedSample? {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 25
@@ -56,6 +71,7 @@ enum SpeedProbe {
         defer { session.finishTasksAndInvalidate() }
         guard let url = URL(string: base + "?bytes=5000000") else { return nil }
         let ms = await latency(session)
+        let lost = countLoss && ms != nil ? await loss() : nil
         var total = 0
         let start = Date()
         while Date().timeIntervalSince(start) < seconds, total < maxBytes {
@@ -70,7 +86,20 @@ enum SpeedProbe {
         }
         let elapsed = Date().timeIntervalSince(start)
         guard total >= 1_000_000, elapsed > 0 else { return nil }
-        return SpeedSample(mbps: Double(total) * 8 / elapsed / 1_000_000, ms: ms)
+        return SpeedSample(mbps: Double(total) * 8 / elapsed / 1_000_000, ms: ms, loss: lost)
+    }
+
+    /// Part des données perdues entre le Mac et Cloudflare, à travers le serveur
+    private static func loss() async -> Double? {
+        guard let host = URL(string: base)?.host else { return nil }
+        let stop = PingCancel()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    done.resume(returning: Pinger.loss(to: host) { stop.cancelled })
+                }
+            }
+        } onCancel: { stop.cancel() }
     }
 
     /// Temps de réponse : 6 requêtes vides sur la même connexion. La première (ouverture de la
@@ -106,7 +135,8 @@ enum SpeedProbe {
 
 extension Model {
     func record(_ sample: SpeedSample, for server: UUID) {
-        speeds[server] = SpeedResult(mbps: sample.mbps, date: Date(), ms: sample.ms)
+        // Un contrôle rapide ne compte pas les pertes : on garde les dernières connues
+        speeds[server] = SpeedResult(mbps: sample.mbps, date: Date(), ms: sample.ms, loss: sample.loss ?? speeds[server]?.loss)
         SpeedResult.save(speeds)
         let point = SpeedPoint(date: Date(), mbps: sample.mbps, ms: sample.ms)
         speedHistory[server] = SpeedHistory.append(point, to: speedHistory[server] ?? [])
@@ -236,6 +266,17 @@ extension Model {
     }
 }
 
+/// Étiquette « 3 % de pertes »
+struct LossLabel: View {
+    let loss: Double
+
+    var body: some View {
+        Text(SpeedResult.lossText(loss)).monospacedDigit()
+            .foregroundStyle(loss >= SpeedResult.badLoss ? Color.orange : Color.secondary)
+            .help("Données perdues en route pendant le dernier test de débit. À partir de 2 %, les appels et les jeux peuvent sauter. Si tous les serveurs en perdent, cela vient plutôt de votre connexion.")
+    }
+}
+
 /// Carte des Réglages
 struct SpeedCard: View {
     @EnvironmentObject var model: Model
@@ -247,7 +288,7 @@ struct SpeedCard: View {
 
     var body: some View {
         SettingsCard(symbol: "speedometer", color: .orange, title: "Débit des serveurs",
-                     subtitle: "Vitesse réelle de téléchargement à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur.") {
+                     subtitle: "Vitesse réelle de téléchargement et données perdues à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur.") {
             Toggle(isOn: $switchWhenSlow) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Changer de serveur si la connexion rame")
@@ -261,7 +302,7 @@ struct SpeedCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Revenir plus souvent sur les serveurs rapides")
                     Text(model.speeds.count >= 2
-                         ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter ou coupent souvent. Remplace l'ordre choisi tant que l'app est ouverte."
+                         ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter, coupent souvent ou perdent des données. Remplace l'ordre choisi tant que l'app est ouverte."
                          : "Mesurez d'abord au moins 2 serveurs : en attendant, l'ordre choisi s'applique.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -357,6 +398,7 @@ struct SpeedCard: View {
                                 Text("hors rotation").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if let loss = result.loss, SpeedResult.lossPercent(loss) > 0 { LossLabel(loss: loss).font(.caption) }
                             if let ms = result.ms {
                                 Text(SpeedResult.msText(ms)).monospacedDigit().font(.caption)
                                     .foregroundStyle(.secondary)

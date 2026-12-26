@@ -140,15 +140,17 @@ extension Model {
     }
 
     /// Serveur suivant tiré au sort, chacun avec une chance proportionnelle à son débit,
-    /// réduite s'il est lent à se connecter ou s'il coupe souvent,
+    /// réduite s'il est lent à se connecter, coupe souvent ou perd des données,
     /// et si possible dans un autre pays que le serveur actuel (en ordre aléatoire).
     /// nil quand l'app n'a rien à choisir : la rotation habituelle s'applique.
     func weightedNext(random: Double = Double.random(in: 0..<1)) -> String? {
         guard let applied else { return nil }
+        let lowestLoss = applied.selected.compactMap { speeds[$0.id]?.loss }.min()
         let entries = applied.selected.enumerated().map {
             (id: String(format: "vpn%02d", $0.offset + 1), mbps: speeds[$0.element.id]?.mbps,
              country: countryCode(in: $0.element.name),
-             preference: records[$0.element.id]?.preference() ?? 1)
+             preference: (records[$0.element.id]?.preference() ?? 1)
+                 * (1 - ServerScore.lossPenalty(speeds[$0.element.id]?.loss, best: lowestLoss)))
         }
         let measured = entries.compactMap(\.mbps).sorted()
         let weighted = SmartRotation.preferFast && measured.count >= 2
@@ -194,7 +196,7 @@ extension Model {
             if let seconds = await SpeedProbe.quickCheck(), seconds < SmartRotation.suspectSeconds { return }
             // Contrôle suspect : une vraie mesure courte confirme avant de changer
             guard self.lastChange == last, self.currentID == id, self.rotationIdle else { return }
-            let sample = await SpeedProbe.measure(seconds: 4, maxBytes: 5_000_000)
+            let sample = await SpeedProbe.measure(seconds: 4, maxBytes: 5_000_000, countLoss: false)
             let mbps = sample?.mbps
             guard self.lastChange == last, self.currentID == id, self.rotationIdle else { return }
             if let sample, let server { self.record(sample, for: server) }

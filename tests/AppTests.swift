@@ -103,6 +103,33 @@ struct AppTests {
             check("aucun brouillon oublié", try fm.contentsOfDirectory(atPath: store.backupFolder.path).allSatisfy { !$0.hasPrefix(".") })
         }
 
+        print("Données perdues")
+        do {
+            check("part perdue", Pinger.lossShare(sent: 100, received: 95) == 0.05 && Pinger.lossShare(sent: 100, received: 100) == 0)
+            check("sans réponse ou presque : inconnu", Pinger.lossShare(sent: 100, received: 0) == nil
+                  && Pinger.lossShare(sent: 100, received: 49) == nil && Pinger.lossShare(sent: 0, received: 0) == nil)
+            check("ping réel vers ce Mac : aucune perte", Pinger.loss(to: "127.0.0.1", pings: 10) { false } == 0)
+            check("mesure annulée", Pinger.loss(to: "127.0.0.1", pings: 10) { true } == nil)
+
+            let (_, list) = store()
+            let a = list.servers[0].id, b = list.servers[1].id
+            func scores(_ first: Double?, _ second: Double?) -> (Double, Double) {
+                let speeds = [a: SpeedResult(mbps: 100, date: Date(), ms: 20, loss: first),
+                              b: SpeedResult(mbps: 100, date: Date(), ms: 20, loss: second)]
+                let all = ServerScore.compute(servers: list.servers, speeds: speeds, latencies: [:], failures: [:])
+                return (all[a] ?? -1, all[b] ?? -1)
+            }
+            func near(_ value: Double, _ wanted: Double) -> Bool { abs(value - wanted) < 0.001 }
+            check("sans mesure de pertes : note inchangée", near(scores(nil, nil).0, 5) && near(scores(nil, 0.05).0, 5))
+            check("5 % de pertes : note baissée d'un quart", near(scores(0, 0.05).0, 5) && near(scores(0, 0.05).1, 3.75))
+            check("pertes communes à tous : pas comptées", near(scores(0.05, 0.05).0, 5) && near(scores(0.05, 0.05).1, 5))
+            check("au plus la moitié", near(scores(0, 0.4).1, 2.5))
+
+            let old = Data(#"{"mbps":50,"date":0,"ms":12}"#.utf8)
+            let read = try? JSONDecoder().decode(SpeedResult.self, from: old)
+            check("ancienne mesure toujours lisible", read?.mbps == 50 && read?.loss == nil)
+        }
+
         print("Mises à jour")
         do {
             let author = Curve25519.Signing.PrivateKey(), other = Curve25519.Signing.PrivateKey()

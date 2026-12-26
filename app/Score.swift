@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Note sur 5 d'un serveur : débit, temps de réponse et pannes, comparés aux meilleurs de la liste
+/// Note sur 5 d'un serveur : débit, temps de réponse et pannes, comparés aux meilleurs de la liste.
+/// Les données perdues en route la font baisser.
 enum ServerScore {
     /// Poids de chaque partie ; s'il en manque une, les autres comptent plus
     private static let speedWeight = 0.5
@@ -15,6 +16,7 @@ enum ServerScore {
             return speeds[id]?.ms.map { max(1, $0) }
         }
         let bestSpeed = servers.compactMap { speeds[$0.id]?.mbps }.filter { $0 > 0 }.max()
+        let lowestLoss = servers.compactMap { speeds[$0.id]?.loss }.min()
         let bestResponse = servers.compactMap { response($0.id) }.min()
         var result: [UUID: Double] = [:]
         for server in servers {
@@ -33,11 +35,19 @@ enum ServerScore {
             total += reliabilityWeight * reliability
             weights += reliabilityWeight
             var score = 5 * total / weights
+            score *= 1 - lossPenalty(speeds[server.id]?.loss, best: lowestLoss)
             // Un serveur qui ne répond plus ne peut pas être bien noté
             if failure?.dead == true { score = min(score, 1) }
             result[server.id] = min(5, max(0, score))
         }
         return result
+    }
+
+    /// Part de la note retirée : 5 % de la note pour 1 % de pertes, la moitié au plus.
+    /// Ce que perd aussi le meilleur serveur vient de la connexion Internet : ce n'est pas compté.
+    static func lossPenalty(_ loss: Double?, best: Double?) -> Double {
+        guard let loss, let best else { return 0 }
+        return min(0.5, max(0, loss - best) * 5)
     }
 
     /// « 4,2 »
@@ -63,7 +73,7 @@ struct ScoreLabel: View {
             .labelStyle(.titleAndIcon)
             .font(.callout).monospacedDigit()
             .foregroundStyle(ServerScore.color(score))
-            .help("Note sur 5 : débit (la moitié), temps de réponse et pannes récentes, comparés aux meilleurs serveurs de votre liste")
+            .help("Note sur 5 : débit (la moitié), temps de réponse et pannes récentes, comparés aux meilleurs serveurs de votre liste. Les données perdues en route la font baisser.")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Note : \(ServerScore.text(score)) sur 5")
     }

@@ -42,7 +42,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .apps: "app veille réveil pause sleep wake"
         case .killSwitch: "kill switch blocage coupure sécurité block protection"
         case .leaks: "fuite dns ipv6 adresse leak address test"
-        case .speed: "débit vitesse rapide lent cloudflare speed fast slow latency temps de réponse"
+        case .speed: "débit vitesse rapide lent cloudflare speed fast slow latency temps de réponse pertes loss appels jeux calls games"
         case .dataCap: "données go forfait limite quota data cap gb"
         case .notifications: "rappel arrêté reminder stopped alerte prévenir résumé semaine mois alert notify summary weekly monthly"
         case .menuBar: "icône couleur compte à rebours menu bar icon countdown"

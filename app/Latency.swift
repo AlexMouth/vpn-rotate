@@ -150,6 +150,56 @@ enum Pinger {
         return result
     }
 
+    // MARK: Pertes
+
+    /// 100 pings : une perte compte pour 1 %
+    private static let lossPings = 100
+    private static let lossInterval: UInt64 = 60_000_000
+
+    /// Part des pings restés sans réponse, par le chemin normal du Mac : donc à travers le VPN s'il est en marche.
+    /// Bloque le fil appelant 6 à 7 secondes. nil : impossible à dire.
+    static func loss(to host: String, pings: Int = lossPings, cancelled: () -> Bool) -> Double? {
+        // Aucune carte imposée : ces numéros disent seulement que les deux sortes d'adresses conviennent
+        guard let address = lookup(host, cards: PingCards(v4: 0, v6: 0)),
+              let socket = Socket(v6: address.isV6) else { return nil }
+        var waiting: [UInt16: UInt64] = [:]
+        var sent = 0, received = 0
+
+        func receive(until end: UInt64, stopWhenDone: Bool) {
+            while !(stopWhenDone && waiting.isEmpty), !cancelled() {
+                let now = clock()
+                guard now < end else { return }
+                var polls = [pollfd(fd: socket.fd, events: Int16(POLLIN), revents: 0)]
+                guard poll(&polls, 1, min(Int32((end - now) / 1_000_000) + 1, 100)) > 0 else { continue }
+                let time = clock()
+                while let reply = socket.receive() {
+                    guard let start = waiting.removeValue(forKey: reply) else { continue }
+                    if time - min(time, start) <= timeout { received += 1 }
+                }
+            }
+        }
+
+        for index in 0..<pings {
+            let time = clock()
+            if socket.send(to: address, sequence: UInt16(index)) {
+                waiting[UInt16(index)] = time
+                sent += 1
+            }
+            receive(until: time + lossInterval, stopWhenDone: false)
+            if cancelled() { return nil }
+        }
+        receive(until: clock() + timeout, stopWhenDone: true)
+        // Le Mac n'a pas pu en envoyer assez : la mesure ne vaut rien
+        guard !cancelled(), sent * 2 >= pings else { return nil }
+        return lossShare(sent: sent, received: received)
+    }
+
+    /// Au-delà de la moitié de pertes, un téléchargement serait impossible : c'est que les pings sont filtrés en route
+    static func lossShare(sent: Int, received: Int) -> Double? {
+        guard sent > 0, received * 2 >= sent else { return nil }
+        return Double(sent - min(sent, received)) / Double(sent)
+    }
+
     private static func median(_ sorted: [Double]) -> Double {
         let middle = sorted.count / 2
         return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
@@ -210,17 +260,22 @@ enum Pinger {
         /// Reconnaît nos réponses : celles d'un autre programme peuvent aussi arriver ici
         private let token = (0..<16).map { _ in UInt8.random(in: 0...255) }
 
-        /// Sans carte, rien n'est envoyé : la mesure pourrait passer par un tunnel
-        init?(v6: Bool, card: UInt32?) {
-            guard var card else { return nil }
+        /// Par le chemin normal du Mac, VPN compris
+        init?(v6: Bool) {
             fd = socket(v6 ? AF_INET6 : AF_INET, SOCK_DGRAM, v6 ? IPPROTO_ICMPV6 : IPPROTO_ICMP)
             self.v6 = v6
-            guard fd >= 0 else { return nil }
+            // deinit ferme fd, même si l'initialisation échoue ici
+            guard fd >= 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return nil }
+        }
+
+        /// Par cette carte seulement. Sans carte, rien n'est envoyé : la mesure pourrait passer par un tunnel
+        convenience init?(v6: Bool, card: UInt32?) {
+            guard var card else { return nil }
+            self.init(v6: v6)
             let bound = v6
                 ? setsockopt(fd, IPPROTO_IPV6, IPV6_BOUND_IF, &card, socklen_t(MemoryLayout<UInt32>.size))
                 : setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &card, socklen_t(MemoryLayout<UInt32>.size))
-            // deinit ferme fd, même si l'initialisation échoue ici
-            guard bound == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { return nil }
+            guard bound == 0 else { return nil }
         }
 
         deinit {
