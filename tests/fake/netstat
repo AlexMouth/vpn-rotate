@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "default 192.0.2.254 UGScg en0"

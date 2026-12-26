@@ -62,7 +62,7 @@ wait_monitors() {
 }
 
 restore_pass() {
-  local file="$SHARE/dns-backup.tsv" service dns search
+  local file="$SHARE/dns-backup.tsv" service dns search names=""
   while IFS= read -r service; do
     uses_tunnel_dns "$service" || continue
     dns=$(awk -F '\t' -v s="$service" '$1 == s { print $2 }' "$file" 2>/dev/null || true)
@@ -70,8 +70,9 @@ restore_pass() {
     # Découpage volontaire : plusieurs adresses possibles
     networksetup -setdnsservers "$service" ${dns:-Empty} || continue
     networksetup -setsearchdomains "$service" ${search:-Empty} || continue
-    echo "$(date '+%F %T') DNS restaurés : $service"
+    names="$names, $service"
   done < <(services)
+  if [ -n "$names" ]; then echo "$(date '+%F %T') DNS restaurés : ${names#, }"; fi
 }
 
 polluted_services() {
@@ -79,6 +80,61 @@ polluted_services() {
   while IFS= read -r service; do
     if uses_tunnel_dns "$service"; then echo "$service"; fi
   done < <(services)
+}
+
+# Lance wg-quick sans remplir le journal du détail de chaque commande : le texte
+# complet n'est gardé que si wg-quick échoue. Un fichier et non un tube : le
+# surveillant lancé par "wg-quick up" continue après lui.
+quiet_wg() {
+  local out="$DIR/run/output" code=0
+  (umask 077; mkdir -p "$DIR/run"; : > "$out")
+  "$@" > "$out" 2>&1 || code=$?
+  if [ "$code" -eq 0 ]; then
+    grep -vE '^\[[#+]\] |^route: writing to routing socket: ' "$out" || true
+  else
+    cat "$out"
+  fi
+  rm -f "$out"
+  return "$code"
+}
+
+# Remplace networksetup dans "wg-quick up" et son surveillant, qui réécrivaient
+# les DNS et les domaines de chaque service réseau, même déjà bons (lent) :
+# - lecture : les réglages d'origine viennent de la sauvegarde, pour que le
+#   surveillant ne prenne jamais le DNS du VPN pour un réglage d'origine ;
+# - écriture : seulement si la valeur change.
+# Exécuté par wg-quick : ne dépend que de VPNROTATE_DNS.
+wg_networksetup() {
+  local now col=2
+  case "$1" in
+    -getdnsservers|-getsearchdomains)
+      if [ "$1" = -getsearchdomains ]; then col=3; fi
+      now=$(awk -F '\t' -v s="$2" -v c="$col" '$1 == s { print $c; exit }' "$VPNROTATE_DNS" 2>/dev/null || true)
+      # Découpage volontaire : une valeur par ligne, comme networksetup
+      if [ -n "$now" ]; then printf '%s\n' $now; return 0; fi
+      ;;
+    -setdnsservers|-setsearchdomains)
+      now=$(command networksetup "-get${1#-set}" "$2" 2>/dev/null || true)
+      case "$now" in *"aren't any"*) now=Empty ;; esac
+      if [ "$now" = "$(printf '%s\n' "${@:3}")" ]; then return 0; fi
+      ;;
+  esac
+  command networksetup "$@"
+}
+
+# Monte un tunnel : tunnel_up fichier.conf. La fonction est transmise à wg-quick
+# par l'environnement, sous le nom de la commande qu'elle remplace.
+tunnel_up() {
+  local body
+  body=$(declare -f wg_networksetup)
+  quiet_wg env "VPNROTATE_DNS=$SHARE/dns-backup.tsv" \
+    "BASH_FUNC_networksetup%%=() {${body#*\{}" wg-quick up "$1"
+}
+
+# Vrai si ce fichier .conf donne au moins une adresse DNS
+sets_dns() {
+  awk -F= 'tolower($1) ~ /^[ \t]*dns[ \t]*$/ { sub(/#.*/, "", $2); print $2 }' "$1" |
+    tr ', \t\r' '\n\n\n\n' | grep -qE '^[0-9.]+$|:'
 }
 
 # Coupe un tunnel en quelques dixièmes de seconde : tunnel_down fichier.conf.
@@ -94,8 +150,8 @@ tunnel_down() {
     eps=$(wg show "$iface" endpoints 2>/dev/null | awk '{ print $2 }')
   fi
   pkill -9 -f "wg-quick up $DIR/" 2>/dev/null || true
-  wg-quick down "$conf"
-  code=$?
+  code=0
+  quiet_wg wg-quick down "$conf" || code=$?
   for ep in $eps; do
     case "$ep" in
       \[*\]:*) ip=${ep#\[}; ip=${ip%%\]*}; family=inet6 ;;
@@ -134,7 +190,7 @@ ipv6_reject_route() {
 
 # À appeler une fois le tunnel monté ; sans effet s'il transporte déjà l'IPv6
 block_ipv6() {
-  local net routes
+  local net routes done=""
   # Une seule lecture de la table (appelé chaque minute)
   routes=$(netstat -rn -f inet6 2>/dev/null | awk '{ print $1 }')
   for net in ::/1 8000::/1; do
@@ -142,24 +198,26 @@ block_ipv6() {
       continue
     fi
     if route -q -n add -inet6 "$net" ::1 -reject >/dev/null 2>&1 && ipv6_reject_route "$net"; then
-      echo "$(date '+%F %T') IPv6 hors tunnel bloqué : $net"
+      done=1
     else
       echo "$(date '+%F %T') ÉCHEC : IPv6 non bloqué : $net"
     fi
   done
+  if [ -n "$done" ]; then echo "$(date '+%F %T') IPv6 hors tunnel bloqué"; fi
 }
 
 # N'enlève que les routes de refus posées par block_ipv6
 unblock_ipv6() {
-  local net
+  local net done=""
   for net in ::/1 8000::/1; do
     ipv6_reject_route "$net" || continue
     if route -q -n delete -inet6 "$net" >/dev/null 2>&1; then
-      echo "$(date '+%F %T') IPv6 rétabli : $net"
+      done=1
     else
       echo "$(date '+%F %T') ÉCHEC : IPv6 toujours bloqué : $net"
     fi
   done
+  if [ -n "$done" ]; then echo "$(date '+%F %T') IPv6 rétabli"; fi
 }
 
 # Blocage hors VPN (kill switch) : règles du pare-feu pf de macOS, chargées

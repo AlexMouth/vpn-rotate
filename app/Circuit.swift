@@ -297,7 +297,7 @@ struct StopMarker: View {
     }
 
     private var detail: String {
-        place.stops.map { $0.name + ($0.approximate ? " (position approximative)" : "") }
+        place.stops.map { $0.name + ($0.approximate ? " (" + String(localized: "position approximative") + ")" : "") }
             .joined(separator: "\n")
     }
 

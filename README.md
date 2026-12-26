@@ -32,9 +32,9 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Courbe du débit et du temps de réponse dans le temps (carte Débit) : chaque mesure est gardée 120 jours, avec la moyenne et la tendance (mieux, moins bien ou stable) pour chaque serveur
 - Résumé de la semaine (dans les notifications, activé par défaut) : le dimanche soir, données passées par le VPN, serveur le plus rapide et actions automatiques
 - Moins d'activité au repos : relevés espacés à 60 secondes en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'est active
-- Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages (horaires, réseaux Wi-Fi, débit, ne pas déranger…) dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr
+- Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages (horaires, réseaux Wi-Fi, débit, ne pas déranger…) dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr. Une sauvegarde automatique est faite chaque jour sur le Mac (les 7 dernières sont gardées)
 - Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
-- Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic
+- Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic. Chaque version est signée par l'auteur : l'application refuse une archive modifiée
 - En français ou en anglais : l'application suit la langue du Mac
 - Réglages et journal
 
@@ -63,6 +63,8 @@ Il faut les outils en ligne de commande Xcode et Homebrew :
 brew install wireguard-tools bash
 ./app/build.sh
 ```
+
+Les tests (`tests/all.sh`) ne touchent ni au VPN, ni au réseau du Mac.
 
 ## Composants tiers
 

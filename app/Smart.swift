@@ -219,7 +219,7 @@ extension Model {
             self.slowSwitches.append(Date())
             let next = self.weightedNext()
             self.changeNow(next)
-            self.log(.slow, "\(name) à \(speed) → \(next.flatMap(self.serverName) ?? String(localized: "serveur suivant"))")
+            self.log(.slow, String(localized: "\(name) à \(speed)") + " → \(next.flatMap(self.serverName) ?? String(localized: "serveur suivant"))")
             if self.notifier.alerts {
                 self.notifier.post(String(localized: "Serveur trop lent"), String(localized: "\(name) : \(speed). Passage au serveur suivant."), id: "slow")
             }

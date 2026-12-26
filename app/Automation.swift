@@ -328,7 +328,7 @@ extension Model {
             let report = await self.checkLeaks()
             let problems = report.items.filter { $0.ok == false && LeakWatch.watched.contains($0.title) }
             guard !problems.isEmpty, self.session == change, self.notifier.alerts else { return }
-            self.notifier.post("Fuite possible",
+            self.notifier.post(String(localized: "Fuite possible"),
                                problems.map { "\($0.title) : \($0.detail)" }.joined(separator: " "),
                                id: "leak", sound: true)
         }

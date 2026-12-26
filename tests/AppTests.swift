@@ -1,0 +1,145 @@
+// Tests de la logique de l'application : compilés avec ses fichiers par tests/app.sh, sans jamais l'ouvrir
+import CryptoKit
+import Foundation
+
+@main
+struct AppTests {
+    static var failures = 0
+
+    static func check(_ name: String, _ result: Bool) {
+        print(result ? "  ok     \(name)" : "  ÉCHEC  \(name)")
+        if !result { failures += 1 }
+    }
+
+    static let conf = "[Interface]\nPrivateKey = essai\n[Peer]\nEndpoint = 192.0.2.1:51820\n"
+
+    /// Dossier temporaire neuf avec les fichiers de deux serveurs (macOS vide lui-même ses dossiers temporaires)
+    static func store() -> (LibraryStore, Library) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vpnrotate-test-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var library = Library()
+        library.servers = [Server(name: "Suisse"), Server(name: "Japon")]
+        for server in library.servers {
+            try! PrivateFile.write(Data(conf.utf8), to: folder.appendingPathComponent(server.file))
+        }
+        return (LibraryStore(folder: folder), library)
+    }
+
+    static func backup(_ library: Library) -> Backup {
+        Backup(library: library, configs: Dictionary(uniqueKeysWithValues: library.servers.map { ($0.id.uuidString, conf) }),
+               preferences: [:])
+    }
+
+    static func mode(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] as? Int) ?? 0
+    }
+
+    static func name(_ loaded: LibraryStore.Loaded) -> String {
+        switch loaded {
+        case .ready: "ready"
+        case .new: "new"
+        case .recovered: "recovered"
+        case .lost: "lost"
+        case .locked: "locked"
+        }
+    }
+
+    static func library(_ loaded: LibraryStore.Loaded) -> Library? {
+        switch loaded {
+        case .ready(let library), .recovered(let library, _): library
+        default: nil
+        }
+    }
+
+    static func main() async throws {
+        let fm = FileManager.default
+
+        print("Liste de serveurs")
+        do {
+            let (store, list) = store()
+            check("première ouverture : liste neuve", name(store.load()) == "new")
+            try JSONEncoder().encode(list).write(to: store.file)
+            check("liste intacte relue", name(store.load()) == "ready" && library(store.load()) == list)
+
+            let broken = Data("{\"servers\": [{\"na".utf8)
+            try broken.write(to: store.file)
+            if case .lost(let copy) = store.load() {
+                let kept = store.folder.appendingPathComponent(copy)
+                check("liste abîmée sans sauvegarde : gardée à côté", (try? Data(contentsOf: kept)) == broken && mode(kept) == 0o600)
+            } else { check("liste abîmée sans sauvegarde : gardée à côté", false) }
+
+            try store.save(backup(list))
+            // Un .conf disparu est repris de la sauvegarde, un .conf présent n'est pas touché
+            let gone = store.folder.appendingPathComponent(list.servers[0].file)
+            let present = store.folder.appendingPathComponent(list.servers[1].file)
+            try fm.moveItem(at: gone, to: store.folder.appendingPathComponent("ailleurs"))
+            try Data("plus récent".utf8).write(to: present)
+            let loaded = store.load()
+            check("liste abîmée : reprise de la sauvegarde", name(loaded) == "recovered" && library(loaded) == list)
+            check("fichier .conf manquant recréé", (try? String(contentsOf: gone, encoding: .utf8)) == conf && mode(gone) == 0o600)
+            check("fichier .conf présent gardé", (try? String(contentsOf: present, encoding: .utf8)) == "plus récent")
+
+            try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: store.file.path)
+            check("liste impossible à lire : verrouillée", name(store.load()) == "locked")
+        }
+        let future = #"{"servers":[{"id":"\#(UUID().uuidString)","name":"A","kinds":["typeInconnu"]}],"nouveau":1}"#
+        check("liste d'une version plus récente lisible",
+              (try? JSONDecoder().decode(Library.self, from: Data(future.utf8)))?.servers.count == 1)
+
+        print("Sauvegarde automatique")
+        do {
+            let (store, list) = store()
+            let start = Date(timeIntervalSince1970: 1_800_000_000)
+            for day in 0..<10 { try store.save(backup(list), now: start.addingTimeInterval(Double(day) * 86_400)) }
+            let all = store.backups()
+            check("les 7 dernières gardées, la plus récente d'abord", all.count == 7
+                  && all.first?.lastPathComponent == store.backupURL(for: start.addingTimeInterval(9 * 86_400)).lastPathComponent)
+            check("contient les clés : lisible par soi seul", mode(all[0]) == 0o600 && mode(store.backupFolder) == 0o700)
+            check("relue à l'identique", Backup.read(all[0])?.library == list && Backup.read(all[0])?.configs.count == 2)
+            try Data().write(to: store.backupFolder.appendingPathComponent("mes notes.json"))
+            check("autre fichier ignoré", store.backups().count == 7)
+            try Data("abîmée".utf8).write(to: all[0])
+            check("sauvegarde abîmée : la précédente est prise", library(store.load()) == list)
+            check("aucun brouillon oublié", try fm.contentsOfDirectory(atPath: store.backupFolder.path).allSatisfy { !$0.hasPrefix(".") })
+        }
+
+        print("Mises à jour")
+        do {
+            let author = Curve25519.Signing.PrivateKey(), other = Curve25519.Signing.PrivateKey()
+            let key = author.publicKey.rawRepresentation.base64EncodedString()
+            let zip = Data("archive".utf8)
+            let good = Data((try author.signature(for: zip).base64EncodedString() + "\n").utf8)
+            let foreign = Data(try other.signature(for: zip).base64EncodedString().utf8)
+            check("signature de l'auteur acceptée", Updater.signed(zip, signature: good, key: key))
+            check("archive modifiée refusée", !Updater.signed(zip + [0], signature: good, key: key))
+            check("signature d'un autre refusée", !Updater.signed(zip, signature: foreign, key: key))
+            check("signature vide ou illisible refusée", !Updater.signed(zip, signature: Data(), key: key)
+                  && !Updater.signed(zip, signature: Data("??".utf8), key: key))
+            check("clé publique de l'application valide", Data(base64Encoded: Updater.authorKey)?.count == 32)
+            check("2.10 plus récente que 2.9", Updater.isNewer("2.10", than: "2.9") && !Updater.isNewer("2.9", than: "2.10")
+                  && !Updater.isNewer("2.9", than: "2.9"))
+        }
+
+        print("Adresse IP")
+        do {
+            let reply = #"{"ip":"192.0.2.7","success":true,"city":"Zurich","country":"Switzerland","country_code":"CH","latitude":47.37,"longitude":8.54,"connection":{"asn":64500,"org":"Essai SA"}}"#
+            let info = try IPService.spare.decode(Data(reply.utf8))
+            check("service de secours présenté comme le premier",
+                  info == IPInfo(ip: "192.0.2.7", city: "Zurich", country: "CH", org: "AS64500 Essai SA", loc: "47.37,8.54"))
+            check("refus du service de secours reconnu",
+                  (try? IPService.spare.decode(Data(#"{"success":false,"ip":"x"}"#.utf8))) == nil)
+        }
+
+        print("Fichiers WireGuard")
+        check("fichier normal accepté", Model.validConfig(conf))
+        check("commande cachée refusée", !Model.validConfig(conf + "postup = touch /tmp/x\n"))
+
+        if CommandLine.arguments.count == 3 {
+            print("Archive à publier")
+            let zip = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+            let signature = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+            check("signature reconnue par l'application", Updater.signed(zip, signature: signature))
+        }
+        exit(failures == 0 ? 0 : 1)
+    }
+}

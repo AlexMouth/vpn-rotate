@@ -229,7 +229,7 @@ extension Model {
             new.servers[index].enabled = false
         }
         guard new.servers.filter(\.enabled).count >= 2 else {
-            message = "Il resterait moins de 2 serveurs dans la rotation : rien n'a été décoché."
+            message = String(localized: "Il resterait moins de 2 serveurs dans la rotation : rien n'a été décoché.")
             return
         }
         library = new

@@ -31,7 +31,8 @@ extension Server {
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
         provider = try c.decodeIfPresent(String.self, forKey: .provider)
-        kinds = try c.decodeIfPresent([ServerKind].self, forKey: .kinds)
+        // Un type inconnu (version plus récente) ne doit pas rendre toute la liste illisible : il est redeviné
+        kinds = try? c.decodeIfPresent([ServerKind].self, forKey: .kinds)
     }
 }
 
@@ -87,6 +88,56 @@ struct IPInfo: Decodable, Equatable {
     let country: String?
     let org: String?
     let loc: String?
+}
+
+/// Services qui donnent l'adresse publique : le second ne sert que si le premier ne répond pas
+enum IPService: CaseIterable {
+    case main, spare
+
+    var url: URL {
+        switch self {
+        case .main: URL(string: "https://ipinfo.io/json")!
+        case .spare: URL(string: "https://ipwho.is/")!
+        }
+    }
+
+    func decode(_ data: Data) throws -> IPInfo {
+        guard self == .spare else { return try JSONDecoder().decode(IPInfo.self, from: data) }
+        struct Reply: Decodable {
+            struct Network: Decodable { let asn: Int?; let org: String? }
+            let success: Bool
+            let ip: String
+            let city, country_code: String?
+            let latitude, longitude: Double?
+            let connection: Network?
+        }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        guard reply.success else { throw URLError(.badServerResponse) }
+        // Même présentation que le premier service : « AS13335 Cloudflare », « 48.85,2.35 »
+        let org = [reply.connection?.asn.map { "AS\($0)" }, reply.connection?.org].compactMap { $0 }.joined(separator: " ")
+        var loc: String?
+        if let latitude = reply.latitude, let longitude = reply.longitude { loc = "\(latitude),\(longitude)" }
+        return IPInfo(ip: reply.ip, city: reply.city, country: reply.country_code, org: org.isEmpty ? nil : org, loc: loc)
+    }
+
+    static func fetch(with session: URLSession) async throws -> (IPInfo, IPService) {
+        var failure: Error = URLError(.unknown)
+        for service in allCases {
+            var request = URLRequest(url: service.url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.timeoutInterval = service == .main ? 8 : 5
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                return (try service.decode(data), service)
+            } catch {
+                failure = error
+                // Mac hors ligne : le second service ne répondrait pas non plus
+                if (error as? URLError)?.code == .notConnectedToInternet { break }
+            }
+        }
+        throw failure
+    }
 }
 
 /// Cumul enregistré par stats.sh pour un serveur
@@ -414,6 +465,13 @@ final class Model: ObservableObject {
     /// Faux si le fichier existe mais n'a pas pu être lu : il ne faut pas l'écraser
     private var offlineWritable = false
     private var offlineChanged = false
+    private let store: LibraryStore
+    /// Faux si la liste existe mais n'a pas pu être lue : il ne faut pas l'écraser
+    private var libraryWritable = true
+    /// Sauvegarde du jour déjà faite
+    private var lastBackup: URL?
+    /// Sauvegardes automatiques, la plus récente d'abord
+    @Published private(set) var automaticBackups: [URL] = []
 
     init() {
         defer { Model.shared = self }
@@ -425,9 +483,26 @@ final class Model: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        var loaded: Library = read("library.json") ?? Library()
+        store = LibraryStore(folder: folder)
+        var loaded = Library(), notice: String?, recovered = false
+        switch store.load() {
+        case .ready(let saved): loaded = saved
+        case .new: break
+        case .recovered(let saved, let date):
+            loaded = saved
+            recovered = true
+            notice = String(localized: "La liste de serveurs était illisible : elle a été reprise de la sauvegarde automatique du \(date.formatted(date: .abbreviated, time: .shortened)).")
+        case .lost(let copy):
+            notice = String(localized: "La liste de serveurs est illisible. L'ancien fichier est gardé sous le nom « \(copy) ». Vous pouvez restaurer une sauvegarde dans les réglages.")
+        case .locked:
+            libraryWritable = false
+            notice = String(localized: "La liste de serveurs n'a pas pu être lue. Rien ne sera enregistré, pour ne pas l'écraser : quittez puis rouvrez l'application.")
+        }
         Self.describe(&loaded, in: folder)
         library = loaded
+        message = notice
+        if recovered { save() }
+        automaticBackups = store.backups()
         syncPeers()
         applied = read("applied.json")
         loadOffline()
@@ -522,11 +597,17 @@ final class Model: ObservableObject {
         do {
             try JSONEncoder().encode(value).write(to: folder.appendingPathComponent(name), options: .atomic)
         } catch {
-            message = "Enregistrement impossible : \(error.localizedDescription)"
+            message = String(localized: "Enregistrement impossible : \(error.localizedDescription)")
         }
     }
 
-    private func save() { write(library, to: "library.json") }
+    private func save() {
+        guard libraryWritable else {
+            message = String(localized: "Modification non enregistrée : la liste de serveurs n'a pas pu être lue. Quittez puis rouvrez l'application.")
+            return
+        }
+        write(library, to: "library.json")
+    }
 
     /// Lit l'empreinte des serveurs nouveaux et oublie celle des serveurs retirés
     private func syncPeers() {
@@ -615,28 +696,13 @@ final class Model: ObservableObject {
     }
 
     /// Fichier WireGuard acceptable : sans commande à lancer, car le service tourne en administrateur
-    static func validConfig(_ text: String) -> Bool {
+    nonisolated static func validConfig(_ text: String) -> Bool {
         text.contains("[Interface]") && text.contains("[Peer]")
             && text.range(of: "(?im)^\\s*(pre|post)(up|down)\\s*=", options: .regularExpression) == nil
     }
 
     // MARK: Sauvegarde
 
-    /// Réglages, liste des serveurs et leurs fichiers .conf (avec leurs clés)
-    private struct Backup: Codable {
-        var format = 1
-        var date = Date()
-        var library: Library
-        var configs: [String: String]
-        var preferences: [String: Bool]
-        /// Ajoutés en 2.19 : absents des sauvegardes plus anciennes
-        var numbers: [String: Int]?
-        var lists: [String: [String]]?
-        /// Ajouté en 2.26
-        var profiles: [Profile]?
-        /// Ajouté en 2.36
-        var serverLists: [ServerList]?
-    }
     private static let backupPreferences = [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, MenuBarSetting.key, MenuBarLabel.colorKey, MenuBarLabel.countdownKey,
                                             Hotkey.key, Updater.autoKey, "showCircuit", "groupByCountry",
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key, MonthlyReport.key,
@@ -651,6 +717,28 @@ final class Model: ObservableObject {
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
     @discardableResult
     func exportBackup(to url: URL) -> Bool {
+        do {
+            try currentBackup().write(to: url)
+            return true
+        } catch {
+            message = String(localized: "Sauvegarde impossible : \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Une fois par jour, sur ce Mac. Une liste vide ne remplace pas les sauvegardes d'une liste remplie.
+    private func backUpDaily(now: Date) {
+        let day = store.backupURL(for: now)
+        guard day != lastBackup, !library.servers.isEmpty else { return }
+        if !FileManager.default.fileExists(atPath: day.path) {
+            // Échec (disque plein…) : nouvel essai au prochain contrôle
+            guard (try? store.save(currentBackup(), now: now)) != nil else { return }
+        }
+        lastBackup = day
+        automaticBackups = store.backups()
+    }
+
+    private func currentBackup() -> Backup {
         var configs: [String: String] = [:]
         for server in library.servers {
             if let text = try? String(contentsOf: folder.appendingPathComponent(server.file), encoding: .utf8) {
@@ -669,30 +757,14 @@ final class Model: ObservableObject {
         for key in Self.backupLists {
             if let value = UserDefaults.standard.stringArray(forKey: key) { lists[key] = value }
         }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
-            let data = try encoder.encode(Backup(library: library, configs: configs, preferences: preferences,
-                                                    numbers: numbers, lists: lists, profiles: profiles,
-                                                    serverLists: serverLists))
-            try data.write(to: url, options: .atomic)
-            // Contient les clés des serveurs : lisible seulement par vous
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            return true
-        } catch {
-            message = "Sauvegarde impossible : \(error.localizedDescription)"
-            return false
-        }
+        return Backup(library: library, configs: configs, preferences: preferences,
+                      numbers: numbers, lists: lists, profiles: profiles, serverLists: serverLists)
     }
 
     /// Remplace la liste des serveurs et les réglages par ceux de la sauvegarde.
     /// Rend un résumé, ou nil en cas d'échec (message affiché). Le service n'est pas touché : il faut appliquer.
     func restoreBackup(from url: URL) -> String? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: url),
-              let backup = try? decoder.decode(Backup.self, from: data), backup.format == 1 else {
+        guard let backup = Backup.read(url) else {
             message = String(localized: "Ce fichier n'est pas une sauvegarde de VPN Rotate.")
             return nil
         }
@@ -709,16 +781,18 @@ final class Model: ObservableObject {
         }
         if restored.single && restored.singleServer == nil { restored.single = false }
 
-        // Fichiers d'abord : en cas d'échec, rien n'est changé
+        // Fichiers d'abord, chacun remplacé d'un coup : un échec ne fait perdre aucun fichier
         for server in restored.servers {
-            let target = folder.appendingPathComponent(server.file)
-            try? FileManager.default.removeItem(at: target)
-            guard FileManager.default.createFile(atPath: target.path, contents: Data(backup.configs[server.id.uuidString]!.utf8),
-                                                 attributes: [.posixPermissions: 0o600]) else {
+            do {
+                try PrivateFile.write(Data(backup.configs[server.id.uuidString]!.utf8),
+                                      to: folder.appendingPathComponent(server.file))
+            } catch {
                 message = String(localized: "Restauration impossible : le fichier de \(server.name) n'a pas pu être écrit.")
                 return nil
             }
         }
+        // Remplacement demandé : même une liste qui n'a pas pu être lue peut l'être
+        libraryWritable = true
         let kept = Set(restored.servers.map(\.id))
         for server in library.servers where !kept.contains(server.id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(server.file))
@@ -995,7 +1069,7 @@ final class Model: ObservableObject {
     /// Seule étape qui demande le mot de passe administrateur
     private func install() async -> String? {
         guard let script = Bundle.main.path(forResource: "install", ofType: "sh") else {
-            return "Programme d'installation introuvable."
+            return String(localized: "Programme d'installation introuvable.")
         }
         // Les arguments sont échappés par AppleScript ("quoted form")
         return await execute("/usr/bin/osascript", [
@@ -1231,7 +1305,7 @@ final class Model: ObservableObject {
                               (line.contains("trafic bloqué")
                                   ? String(localized: "Internet est bloqué pour protéger votre adresse. Vérifiez votre connexion ou arrêtez le VPN.")
                                   : String(localized: "Le VPN est coupé : votre vraie adresse est visible."))
-                                  + (single ? " Nouvel essai chaque minute." : ""),
+                                  + (single ? " " + String(localized: "Nouvel essai chaque minute.") : ""),
                               id: "state", sound: true)
             }
         } else if let seconds = switchSeconds(line[...]) {
@@ -1386,6 +1460,7 @@ final class Model: ObservableObject {
         if now.timeIntervalSince(lastRefresh) >= 29 {
             reload()
             watchFiles()
+            backUpDaily(now: now)
         }
         // Après un échec (réseau pas encore prêt par exemple), nouvel essai sans attendre 15 minutes
         if now.timeIntervalSince(lastIPFetch) >= (ipError ? 60 : 900) { Task { await fetchIP() } }
@@ -1578,15 +1653,11 @@ final class Model: ObservableObject {
         fetchingIP = key
         defer { if fetchingIP == key { fetchingIP = nil } }
         lastIPFetch = Date()
-        var request = URLRequest(url: URL(string: "https://ipinfo.io/json")!)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.timeoutInterval = 8
         // Session neuve : pas de connexion réutilisée d'avant le changement
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         do {
-            let (data, _) = try await session.data(for: request)
-            let info = try JSONDecoder().decode(IPInfo.self, from: data)
+            let (info, service) = try await IPService.fetch(with: session)
             // Réponse obtenue pendant un changement : on ne sait pas par où elle est passée
             guard server == currentID, change == self.session else { return }
             assign(\.ip, info)
@@ -1595,7 +1666,9 @@ final class Model: ObservableObject {
             compareAddress(info.ip, server: server, session: change)
             if let server { recordIP(info, server: activeNames[server] ?? server) }
             if server != nil { autoCheckLeaks(session: change) }
-            if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location {
+            if let server, let name = activeNames[server], let location = info.loc, serverLocations[name] != location,
+               // Les deux services ne placent pas un serveur au même point : le premier garde la main
+               service == .main || serverLocations[name] == nil {
                 serverLocations[name] = location
                 UserDefaults.standard.set(serverLocations, forKey: "serverLocations")
             }

@@ -102,7 +102,7 @@ struct ControlPanel: View {
     private var identity: some View {
         HStack(alignment: .center, spacing: 12) {
             FlagBadge(name: model.tunnelName ?? model.ip?.country, size: 44)
-            Text(model.tunnelName ?? place ?? "Position inconnue")
+            Text(model.tunnelName ?? place ?? String(localized: "Position inconnue"))
                 .font(.title2.weight(.bold)).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

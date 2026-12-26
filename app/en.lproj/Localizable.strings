@@ -43,7 +43,6 @@
 "%lld passage%@" = "%lld visit%@";
 "%lld problèmes détectés." = "%lld problems detected.";
 "1 problème détecté." = "1 problem detected.";
-"%lld problèmes détectés." = "%lld problems detected.";
 "%lld serveur" = "%lld server";
 "%lld serveur%@" = "%lld server%@";
 "%lld serveurs" = "%lld servers";
@@ -56,7 +55,6 @@
 "1 changement reporté pour ne pas vous couper" = "1 switch postponed so as not to cut you off";
 "1 heure" = "1 hour";
 "1 ignoré (fichier absent ou refusé)." = "1 skipped (file missing or refused).";
-"1 problème détecté." = "1 problem detected.";
 "1 serveur deux fois plus lent que le plus rapide." = "1 server twice as slow as the fastest.";
 "1 serveur n'a pas pu être mesuré." = "1 server could not be measured.";
 "12 mois" = "12 months";
@@ -875,7 +873,6 @@
 
 /* Réglages : recherche */
 "Rechercher un réglage" = "Search settings";
-"Effacer la recherche" = "Clear search";
 "Aucun réglage ne correspond à « %@ »." = "No setting matches “%@”.";
 "Onglet %@" = "%@ tab";
 
@@ -934,3 +931,24 @@
 "Enregistrer les serveurs cochés comme liste…" = "Save checked servers as a list…";
 "Gérer les listes…" = "Manage lists…";
 "Nouvelle liste avec ce serveur…" = "New list with this server…";
+"Enregistrement impossible : %@" = "Could not save: %@";
+"Sauvegarde impossible : %@" = "Backup failed: %@";
+"Programme d'installation introuvable." = "Installer not found.";
+"Nouvel essai chaque minute." = "Trying again every minute.";
+"Il resterait moins de 2 serveurs dans la rotation : rien n'a été décoché." = "Fewer than 2 servers would remain in the rotation: nothing was unchecked.";
+"Fuite possible" = "Possible leak";
+"Tunnel %@" = "Tunnel %@";
+"Tunnel %@ · en attente" = "Tunnel %@ · waiting";
+"Hors tunnel" = "Outside the tunnel";
+"Recherche impossible : %@" = "Could not check for updates: %@";
+"cette version n'est pas signée par l'auteur" = "this version is not signed by the author";
+"la signature de l'auteur ne correspond pas, rien n'a été installé" = "the author's signature does not match, nothing was installed";
+"La liste de serveurs était illisible : elle a été reprise de la sauvegarde automatique du %@." = "The server list was unreadable: it was recovered from the automatic backup of %@.";
+"La liste de serveurs est illisible. L'ancien fichier est gardé sous le nom « %@ ». Vous pouvez restaurer une sauvegarde dans les réglages." = "The server list is unreadable. The old file is kept as “%@”. You can restore a backup in the settings.";
+"La liste de serveurs n'a pas pu être lue. Rien ne sera enregistré, pour ne pas l'écraser : quittez puis rouvrez l'application." = "The server list could not be read. Nothing will be saved, to avoid overwriting it: quit and reopen the app.";
+"Modification non enregistrée : la liste de serveurs n'a pas pu être lue. Quittez puis rouvrez l'application." = "Change not saved: the server list could not be read. Quit and reopen the app.";
+"Revenir à une date" = "Go back to a date";
+"Une sauvegarde automatique est faite chaque jour sur ce Mac ; les 7 dernières sont gardées." = "An automatic backup is made every day on this Mac; the last 7 are kept.";
+"position approximative" = "approximate location";
+"Position inconnue" = "Unknown location";
+"%@ à %@" = "%1$@ at %2$@";

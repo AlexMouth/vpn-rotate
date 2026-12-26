@@ -598,8 +598,8 @@ struct TrafficCard: View {
 
     private var tunnelLabel: some View {
         Label {
-            Text(model.tunnelInterface.map { "Tunnel \($0)" + (model.waiting == nil ? "" : " · en attente") }
-                 ?? "Hors tunnel").foregroundStyle(.secondary)
+            Text(model.tunnelInterface.map { model.waiting == nil ? String(localized: "Tunnel \($0)") : String(localized: "Tunnel \($0) · en attente") }
+                 ?? String(localized: "Hors tunnel")).foregroundStyle(.secondary)
         } icon: {
             Image(systemName: model.tunnelInterface == nil ? "lock.open.fill" : "lock.fill")
                 .foregroundStyle((model.tunnelInterface == nil ? VPNState.off
@@ -1811,8 +1811,24 @@ struct SettingsPage: View {
             HStack(spacing: 10) {
                 Button("Sauvegarder…") { saveBackup() }
                 Button("Restaurer…") { chooseBackup() }
+                if !model.automaticBackups.isEmpty {
+                    Menu("Revenir à une date") {
+                        ForEach(model.automaticBackups, id: \.self) { url in
+                            if let day = LibraryStore.day(of: url) {
+                                Button(day.formatted(date: .complete, time: .omitted)) {
+                                    backupNote.value = nil
+                                    restoreFile.value = url
+                                }
+                            }
+                        }
+                    }
+                    .fixedSize()
+                }
                 Spacer()
             }
+            Text("Une sauvegarde automatique est faite chaque jour sur ce Mac ; les 7 dernières sont gardées.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Label("Le fichier contient les clés de vos serveurs VPN : gardez-le en lieu sûr.", systemImage: "key.fill")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

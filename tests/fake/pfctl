@@ -1,0 +1,2 @@
+#!/bin/bash
+echo "$*" >> "$FAKE/pf"; cat >/dev/null 2>&1 </dev/null

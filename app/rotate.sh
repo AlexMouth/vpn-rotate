@@ -264,8 +264,29 @@ protect() {
 
 # Tunnel muet ou pas de réseau : les DNS ne répondraient pas
 SAVED_FIRST=""
-if [ -n "$silent" ] || ! has_network; then SAVED_FIRST=1; fi
+# Changement précédent interrompu : les DNS sont restés sur ceux du VPN
+stale=""
+if [ -z "$session" ] && [ -n "$(polluted_services)" ]; then stale=1; fi
+if [ -n "$silent$stale" ] || ! has_network; then SAVED_FIRST=1; fi
 protect
+
+# DNS_KEPT : les services réseau ont peut-être encore le DNS du VPN. Entre deux
+# serveurs, il reste en place : le remettre d'origine puis le reposer aussitôt
+# prenait plusieurs secondes. Pas avec un tunnel muet : les noms des serveurs
+# doivent alors être résolus sans lui.
+DNS_KEPT=""
+if [ -n "$session" ] && [ -z "$silent" ]; then
+  # Avant la coupure ; les réglages d'origine déjà sauvegardés sont conservés
+  backup_dns
+  DNS_KEPT=1
+fi
+
+# Remet les DNS d'origine, s'ils ont pu être changés
+release_dns() {
+  [ -n "$DNS_KEPT" ] || return 0
+  restore_dns
+  DNS_KEPT=""
+}
 
 # Début de la coupure (ou de la connexion, s'il n'y avait pas de tunnel)
 CUT_AT=$(now_ms)
@@ -276,11 +297,13 @@ for conf in "${configs[@]}"; do
 done
 rm -f "$SHARE/status" "$SHARE/waiting"
 unblock_ipv6
-restore_dns
-backup_dns
+if [ -z "$DNS_KEPT" ]; then
+  restore_dns
+  backup_dns
+fi
 
 # Le serveur a peut-être changé d'adresse : nouvel essai sans le tunnel muet
-if [ -n "$silent" ] && has_network; then
+if [ -n "$silent$stale" ] && has_network; then
   SAVED_FIRST=""
   protect
 fi
@@ -289,7 +312,7 @@ SAVED_FIRST=1
 # Monte un serveur. Si son adresse est un nom, wg-quick reçoit une copie avec
 # l'adresse déjà résolue : les DNS peuvent être bloqués à ce moment-là.
 mount_server() {
-  local conf="$1" copy line ip changed="" text="" code
+  local conf="$1" copy line ip changed="" unknown="" text="" code
   local pattern='^[[:space:]]*[Ee][Nn][Dd][Pp][Oo][Ii][Nn][Tt][[:space:]]*=[[:space:]]*([A-Za-z0-9.-]+):([0-9]+)[[:space:]]*$'
   while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ $pattern ]]; then
@@ -298,12 +321,18 @@ mount_server() {
         # pick_ip s'exécute à part : BASH_REMATCH est intact
         line="Endpoint = $ip:${BASH_REMATCH[2]}"
         changed=1
+      elif [[ ! "${BASH_REMATCH[1]}" =~ ^[0-9.]+$ ]]; then
+        unknown=1
       fi
     fi
     text="$text$line"$'\n'
   done < "$conf"
+  # Adresse encore inconnue, ou serveur sans DNS à lui : le DNS du serveur
+  # précédent ne répondrait pas
+  if [ -n "$unknown" ] || ! sets_dns "$conf"; then release_dns; fi
+  DNS_KEPT=1
   if [ -z "$changed" ]; then
-    wg-quick up "$conf"
+    tunnel_up "$conf"
     return
   fi
   copy="$DIR/run/$(basename "$conf")"
@@ -312,7 +341,7 @@ mount_server() {
     mkdir -p "$DIR/run"
     printf '%s' "$text" > "$copy"
   )
-  wg-quick up "$copy"
+  tunnel_up "$copy"
   code=$?
   rm -f "$copy"
   return "$code"
@@ -431,11 +460,9 @@ for index in "${queue[@]}"; do
     fallback=$index
     tunnel_down "$conf"
     unblock_ipv6
-    restore_dns
   else
     say "serveur injoignable : $(server_label "$id")" >&2
     down+=("$id")
-    restore_dns
   fi
 done
 
@@ -450,8 +477,9 @@ if [ -n "$fallback" ]; then
     if [ -z "$iface" ]; then connected "$id" ""; fi
     hold "$id" "$iface"
   fi
-  restore_dns
 fi
+# Plus aucun tunnel : retour aux DNS d'origine
+release_dns
 
 if killswitch_enabled; then
   say "ÉCHEC : aucun serveur joignable, trafic bloqué jusqu'à l'arrêt du VPN" >&2

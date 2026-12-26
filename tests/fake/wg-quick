@@ -1,0 +1,17 @@
+#!/bin/bash
+# Faux wg-quick : pose et relit les DNS comme le vrai, sans tunnel
+id=$(basename "$2" .conf); echo "$1 $id" >> "$FAKE/calls"
+echo "[#] wireguard-go utun" >&2
+echo "route: writing to routing socket: Network is unreachable" >&2
+if [ "$1" = down ]; then rm -f "$RUN_FAKE/$id.name"; exit 0; fi
+if [ -e "$FAKE/broken-$id" ]; then echo "wg-quick: panne de $id" >&2; exit 1; fi
+dns=$(sed -n 's/^DNS *= *//p' "$2")
+if [ -n "$dns" ]; then
+  while read -r s; do
+    s=${s#\*}
+    networksetup -getdnsservers "$s" >> "$FAKE/seen"
+    networksetup -setdnsservers "$s" $dns
+    networksetup -setsearchdomains "$s" Empty
+  done < <(networksetup -listallnetworkservices | tail -n +2)
+fi
+echo "utun9" > "$RUN_FAKE/$id.name"; echo "$id" > "$FAKE/mounted"

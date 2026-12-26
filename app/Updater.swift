@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 /// Dernière version publiée dans les Releases GitHub du projet
@@ -7,6 +8,8 @@ struct Release: Equatable {
     let notes: String
     let page: URL
     let download: URL
+    /// Signature de l'archive par l'auteur (nil : version publiée sans signature, refusée)
+    let signature: URL?
 }
 
 /// Mise à jour depuis GitHub : recherche, téléchargement, remplacement de l'application, relance
@@ -23,6 +26,8 @@ final class Updater: ObservableObject {
     private static let lastCheckKey = "lastUpdateCheck"
     private static let api = URL(string: "https://api.github.com/repos/AlexMouth/vpn-rotate/releases/latest")!
     private static let assetName = "VPN-Rotate.zip"
+    /// Clé publique de l'auteur : la clé privée correspondante ne quitte pas son Mac (tools/sign.swift)
+    nonisolated static let authorKey = "MhoZMLaC95y351/ynLm3Gufmgr2CUoG5yB0aQtALLRs="
 
     @Published private(set) var phase = Phase.idle
     let current: String
@@ -69,7 +74,7 @@ final class Updater: ObservableObject {
             UserDefaults.standard.set(Date(), forKey: Self.lastCheckKey)
             phase = Self.isNewer(release.version, than: current) ? .available(release) : .upToDate
         } catch {
-            phase = quietly ? before : .failed("Recherche impossible : \(error.localizedDescription)")
+            phase = quietly ? before : .failed(String(localized: "Recherche impossible : \(error.localizedDescription)"))
         }
     }
 
@@ -92,7 +97,8 @@ final class Updater: ObservableObject {
         }
         let version = payload.tag_name.hasPrefix("v") ? String(payload.tag_name.dropFirst()) : payload.tag_name
         return Release(version: version, notes: payload.body ?? "", page: payload.html_url,
-                       download: asset.browser_download_url)
+                       download: asset.browser_download_url,
+                       signature: payload.assets.first { $0.name == assetName + ".sig" }?.browser_download_url)
     }
 
     /// Compare "2.10" et "2.9" chiffre par chiffre
@@ -117,13 +123,22 @@ final class Updater: ObservableObject {
             return
         }
         do {
+            guard let signatureURL = release.signature else {
+                throw UpdateError(String(localized: "cette version n'est pas signée par l'auteur"))
+            }
             phase = .installing(release, String(localized: "Téléchargement…"))
+            let (signature, answer) = try await URLSession.shared.data(from: signatureURL)
+            guard (answer as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError(String(localized: "Téléchargement refusé")) }
             let (zip, response) = try await URLSession.shared.download(from: release.download)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError(String(localized: "Téléchargement refusé")) }
 
             phase = .installing(release, String(localized: "Vérification…"))
             let app = self.app, expectedID = Bundle(url: app)?.bundleIdentifier ?? Bundle.main.bundleIdentifier ?? ""
             try await Task.detached {
+                // Avant d'ouvrir l'archive : rien d'inconnu n'est décompressé
+                guard Self.signed(try Data(contentsOf: zip), signature: signature) else {
+                    throw UpdateError(String(localized: "la signature de l'auteur ne correspond pas, rien n'a été installé"))
+                }
                 let fresh = try Self.unpack(zip, near: app, expectedID: expectedID, version: release.version)
                 try Self.replace(app, with: fresh)
             }.value
@@ -133,6 +148,15 @@ final class Updater: ObservableObject {
         } catch {
             phase = .failed(String(localized: "Mise à jour impossible : \(error.localizedDescription)"))
         }
+    }
+
+    /// Vrai si l'auteur a signé exactement ce contenu (signature Ed25519 en base64)
+    nonisolated static func signed(_ data: Data, signature: Data, key: String = authorKey) -> Bool {
+        guard let rawKey = Data(base64Encoded: key),
+              let author = try? Curve25519.Signing.PublicKey(rawRepresentation: rawKey),
+              let raw = Data(base64Encoded: String(decoding: signature, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        return author.isValidSignature(raw, for: data)
     }
 
     /// Décompresse l'archive à côté de l'application (même disque, pour un échange instantané)

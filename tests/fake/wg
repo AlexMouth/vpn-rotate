@@ -1,0 +1,10 @@
+#!/bin/bash
+# Faux wg : le serveur monté répond, sauf si $FAKE/mute-<id> existe
+[ "$1" = show ] || exit 0
+id=$(cat "$FAKE/mounted" 2>/dev/null)
+[ -e "$RUN_FAKE/$id.name" ] || exit 1
+case "$3" in
+  latest-handshakes) if [ -e "$FAKE/mute-$id" ]; then echo "cle 0"; else echo "cle $(date +%s)"; fi ;;
+  endpoints) echo "cle 192.0.2.1:51820" ;;
+  persistent-keepalive) echo "cle 25" ;;
+esac
