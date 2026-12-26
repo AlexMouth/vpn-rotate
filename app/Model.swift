@@ -331,6 +331,10 @@ final class Model: ObservableObject {
     var unconfirmedFailures: [String] = []
     /// Durées de connexion, coupures et dernière utilisation de chaque serveur
     @Published var records: [UUID: ServerRecord] = ServerRecord.load()
+    /// Durée de chaque changement de serveur (SwitchChart.swift)
+    @Published var switches: [SwitchPoint] = SwitchHistory.load()
+    /// Derniers serveurs retirés, tant que le retrait peut être annulé
+    @Published var removal: Removal?
     /// Dernier serveur vu « connecté » dans le journal : la durée du changement le suit
     var lastConnectedName: String?
     @Published var log: [String] = []
@@ -642,7 +646,7 @@ final class Model: ObservableObject {
     /// Retire les doublons, en gardant un exemplaire de chaque serveur
     func removeDuplicates() {
         let extra = Set(duplicates.keys)
-        for server in library.servers where extra.contains(server.id) { remove(server) }
+        remove(library.servers.filter { extra.contains($0.id) })
     }
 
     /// Fournisseur et type des serveurs ajoutés avant cette fonction, lus dans leur copie du .conf
@@ -806,6 +810,7 @@ final class Model: ObservableObject {
         if latencies.isEmpty { latencyDate = nil }
         Self.describe(&restored, in: folder)
         peers = [:]
+        removal = nil
         library = restored
         for (key, value) in backup.preferences where Self.backupPreferences.contains(key) {
             UserDefaults.standard.set(value, forKey: key)
@@ -858,11 +863,60 @@ final class Model: ObservableObject {
         return summary
     }
 
-    func remove(_ server: Server) {
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(server.file))
-        library.servers.removeAll { $0.id == server.id }
-        latencies[server.id] = nil
+    /// Retire des serveurs en une fois ; « Annuler » les remet tous
+    func remove(_ servers: [Server]) {
+        let ids = Set(servers.map(\.id))
+        let items = library.servers.enumerated().filter { ids.contains($0.element.id) }.map { index, server in
+            Removal.Item(server: server, index: index,
+                         config: try? Data(contentsOf: folder.appendingPathComponent(server.file)),
+                         latency: latencies[server.id], record: records[server.id], failures: failures[server.id])
+        }
+        guard !items.isEmpty else { return }
+        let removed = Removal(items: items, latencyDate: latencyDate, kept: Set(library.servers.map(\.id)).subtracting(ids))
+        library.servers.removeAll { ids.contains($0.id) }
+        for item in items {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(item.server.file))
+            latencies[item.server.id] = nil
+        }
         if latencies.isEmpty { latencyDate = nil }
+        removal = removed
+        DispatchQueue.main.asyncAfter(deadline: .now() + Removal.delay) { [weak self] in
+            // Un retrait plus récent a son propre délai
+            if self?.removal?.id == removed.id { self?.removal = nil }
+        }
+    }
+
+    /// Remet les derniers serveurs retirés, à leur place et avec leurs mesures
+    func undoRemoval() {
+        guard var removed = removal else { return }
+        // Même fichier ajouté de nouveau entre-temps : le remettre ferait un doublon
+        let added = Set(library.servers.filter { !removed.kept.contains($0.id) }.compactMap { peers[$0.id] })
+        removed.items.removeAll { item in
+            guard let config = item.config else { return false }
+            let peer = ServerTraits.peer(config: String(decoding: config, as: UTF8.self))
+            return !peer.isEmpty && added.contains(peer)
+        }
+        // Fichiers d'abord : sans eux, les serveurs remis ne marcheraient pas
+        for item in removed.items {
+            guard let config = item.config else { continue }
+            do {
+                try PrivateFile.write(config, to: folder.appendingPathComponent(item.server.file))
+            } catch {
+                message = String(localized: "Annulation impossible : le fichier de \(item.server.name) n'a pas pu être écrit.")
+                return
+            }
+        }
+        removal = nil
+        library.servers = removed.restored(in: library.servers)
+        for item in removed.items {
+            let id = item.server.id
+            if let latency = item.latency { latencies[id] = latency }
+            if let record = item.record { records[id] = record }
+            if let failure = item.failures { failures[id] = failure }
+        }
+        if latencyDate == nil, !latencies.isEmpty { latencyDate = removed.latencyDate }
+        ServerRecord.save(records)
+        ServerFailures.save(failures)
     }
 
     // MARK: Temps de réponse
@@ -1251,6 +1305,7 @@ final class Model: ObservableObject {
             assign(\.events, Journal.events(in: journal))
             // Tout le journal : les messages de WireGuard repoussent vite les connexions au-delà de 500 lignes
             assign(\.circuit, visits(inLog: journal))
+            updateSwitches(log: journal)
             scanLog(journal)
         }
         watchTunnel()

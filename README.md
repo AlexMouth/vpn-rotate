@@ -30,6 +30,8 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Apps choisies (dans les réglages) : la rotation attend la fermeture de certaines apps (au plus 12 heures), ou le VPN se met en pause tant qu'une app est ouverte (banque, impôts…) et reprend à sa fermeture, avec une notification
 - Nouveau serveur au réveil du Mac (activé par défaut) : après une veille d'au moins 1 heure (30 min à 8 h, au choix), l'application passe au serveur suivant dès que le réseau revient. Seulement en rotation
 - Courbe du débit et du temps de réponse dans le temps (carte Débit) : chaque mesure est gardée 120 jours, avec la moyenne et la tendance (mieux, moins bien ou stable) pour chaque serveur
+- Temps de changement (dans les statistiques) : durée de chaque changement de serveur, comparaison des 10 derniers avec ceux d'avant et moyenne par serveur
+- Retrait de serveurs annulable pendant 5 minutes : le serveur revient à sa place, avec ses mesures
 - Résumé de la semaine (dans les notifications, activé par défaut) : le dimanche soir, données passées par le VPN, serveur le plus rapide et actions automatiques
 - Moins d'activité au repos : relevés espacés à 60 secondes en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'est active
 - Sauvegarde et restauration (dans les réglages) : serveurs, favoris et réglages (horaires, réseaux Wi-Fi, débit, ne pas déranger…) dans un seul fichier, pour un autre Mac ou après une réinstallation. Le fichier contient les clés des serveurs : à garder en lieu sûr. Une sauvegarde automatique est faite chaque jour sur le Mac (les 7 dernières sont gardées)

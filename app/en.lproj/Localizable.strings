@@ -288,7 +288,7 @@
 "Jusqu'au prochain changement" = "Until the next change";
 "L'archive ne contient pas VPN Rotate" = "The archive does not contain VPN Rotate";
 "La connexion a changé pendant la mesure : recommencez." = "The connection changed during the measurement: try again.";
-"La copie du fichier .conf gardée par l'application sera supprimée. Votre fichier d'origine n'est pas touché." = "The copy of the .conf file kept by the app will be deleted. Your original file is not touched.";
+"La copie du fichier .conf gardée par l'application sera supprimée. Vous pourrez annuler pendant 5 minutes. Votre fichier d'origine n'est pas touché." = "The copy of the .conf file kept by the app will be deleted. You can undo this for 5 minutes. Your original file is not touched.";
 "La dernière version ne contient pas %@" = "The latest version does not contain %@";
 "La fenêtre s'ouvre, car l'icône de la barre des menus est désactivée." = "The window opens because the menu bar icon is turned off.";
 "La nuit, entre 1 h et 6 h, quand le Mac n'est pas utilisé depuis 15 minutes. Environ 40 Mo par serveur. S'arrête dès que vous revenez." = "At night, between 1 am and 6 am, when the Mac has not been used for 15 minutes. About 40 MB per server. Stops as soon as you come back.";
@@ -679,7 +679,7 @@
 "Retirer les doublons…" = "Remove duplicates…";
 "Retirer les serveurs en double ?" = "Remove duplicate servers?";
 "Temps passé dans chaque pays ces 7 derniers jours" = "Time spent in each country over the last 7 days";
-"Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vos fichiers d'origine ne sont pas touchés." = "One copy of each server is kept (the favorite, otherwise the one in the rotation). Your original files are not touched.";
+"Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vous pourrez annuler pendant 5 minutes. Vos fichiers d'origine ne sont pas touchés." = "One copy of each server is kept (the favorite, otherwise the one in the rotation). You can undo this for 5 minutes. Your original files are not touched.";
 "%lld serveurs en double" = "%lld duplicate servers";
 "à votre demande" = "at your request";
 
@@ -989,3 +989,19 @@
 "Aucun serveur joignable, VPN coupé" = "No server reachable, VPN off";
 "Aucun serveur joignable, Internet bloqué jusqu'à l'arrêt du VPN" = "No server reachable, Internet blocked until the VPN is stopped";
 "Aucun serveur ne répond, le VPN attend" = "No server responds, the VPN is waiting";
+"Annuler le retrait" = "Undo removal";
+"Remettre dans la liste, à la même place et avec les mêmes mesures" = "Put back in the list, in the same place and with the same measurements";
+"Annulation impossible : le fichier de %@ n'a pas pu être écrit." = "Could not undo: the file for %@ could not be written.";
+"« %@ » retiré." = "“%@” removed.";
+"%lld serveurs retirés." = "%lld servers removed.";
+"Temps de changement" = "Switch time";
+"La courbe apparaît après deux changements de serveur." = "The chart appears after two server changes.";
+"Secondes pour chaque changement, du plus ancien au plus récent. En pointillés, la moyenne." = "Seconds for each change, oldest to newest. The dashed line is the average.";
+"%@ en moyenne sur %lld changements. La comparaison dans le temps commence à %lld." = "%@ on average over %lld changes. The comparison over time starts at %lld.";
+"Plus rapide : %@ en moyenne sur les %lld derniers changements, contre %@ avant." = "Faster: %@ on average over the last %lld changes, versus %@ before.";
+"Plus lent : %@ en moyenne sur les %lld derniers changements, contre %@ avant." = "Slower: %@ on average over the last %lld changes, versus %@ before.";
+"Stable : %@ en moyenne sur les %lld derniers changements, contre %@ avant." = "Stable: %@ on average over the last %lld changes, versus %@ before.";
+"Moyenne par serveur, les plus lents d'abord" = "Average per server, slowest first";
+"Temps de changement : %lld changements, moyenne %@." = "Switch time: %lld changes, average %@.";
+"%lld changements" = "%lld changes";
+"1 changement" = "1 change";

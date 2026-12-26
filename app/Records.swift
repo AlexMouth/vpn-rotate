@@ -85,6 +85,7 @@ extension Model {
     func clearRecords() {
         records = [:]
         ServerRecord.save([:])
+        clearSwitches()
     }
 }
 
@@ -145,7 +146,7 @@ struct ServerReportCard: View {
                 Label("Bilan des serveurs", systemImage: "list.bullet.rectangle")
                     .font(.headline)
                 Spacer()
-                if !model.records.isEmpty {
+                if !model.records.isEmpty || !model.switches.isEmpty {
                     Button("Remettre à zéro") { model.clearRecords() }
                         .buttonStyle(.borderless).controlSize(.small)
                         .help("Oublier les temps de connexion, coupures et dates d'utilisation notés jusqu'ici")

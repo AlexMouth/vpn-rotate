@@ -147,6 +147,48 @@ struct AppTests {
             check("journal vide", Journal.events(in: "").isEmpty)
         }
 
+        print("Temps de changement")
+        do {
+            let text = """
+            2026-12-20 01:00:00 connecté : A
+            2026-12-20 01:00:01 connexion en 4,2 s
+            2026-12-20 01:15:00 connecté : B
+            2026-12-20 01:15:01 changement de serveur en 8,0 s
+            détail sans date
+            2026-12-20 01:30:00 connecté : A
+            2026-12-20 01:30:01 changement de serveur en 6,5 s
+            """
+            let points = SwitchHistory.read(log: text, after: nil)
+            check("changements lus, démarrages laissés de côté", points.map(\.server) == ["B", "A"] && points.map(\.seconds) == [8, 6.5])
+            let now = points[1].date.addingTimeInterval(60)
+            check("journal relu sans doublon", SwitchHistory.merge(points, log: text, cleared: nil, now: now) == points)
+            check("seuls les nouveaux ajoutés", SwitchHistory.merge([points[0]], log: text, cleared: nil, now: now) == points)
+            check("gardés quand le journal est raccourci", SwitchHistory.merge(points, log: "", cleared: nil, now: now) == points)
+            check("rien ne revient après une remise à zéro", SwitchHistory.merge([], log: text, cleared: now, now: now).isEmpty)
+            let future = SwitchPoint(date: now.addingTimeInterval(1e6), server: "A", seconds: 1)
+            check("date dans le futur écartée", SwitchHistory.merge([future], log: text, cleared: nil, now: now) == points)
+            func series(_ values: [Double]) -> [SwitchPoint] {
+                values.enumerated().map { SwitchPoint(date: now.addingTimeInterval(Double($0) * 60), server: $0 % 2 == 0 ? "A" : "B", seconds: $1) }
+            }
+            check("pas de comparaison trop tôt", SwitchHistory.comparison(series(Array(repeating: 8, count: 19))) == nil)
+            let compared = SwitchHistory.comparison(series(Array(repeating: 8, count: 10) + Array(repeating: 5, count: 10)))
+            check("10 derniers comparés aux précédents", compared?.recent == 5 && compared?.before == 8)
+            check("nombre limité", SwitchHistory.merge(series(Array(repeating: 1, count: 400)), log: "", cleared: nil,
+                                                      now: now.addingTimeInterval(1e6)).count == SwitchHistory.limit)
+            let servers = SwitchHistory.byServer(series([4, 9, 6, 7]))
+            check("moyenne par serveur, plus lent d'abord", servers.map(\.name) == ["B", "A"] && servers.map(\.seconds) == [8, 5])
+        }
+
+        print("Annuler un retrait")
+        do {
+            let list = ["A", "B", "C", "D"].map { Server(name: $0) }
+            func removal(_ indexes: [Int]) -> Removal { Removal(items: indexes.map { Removal.Item(server: list[$0], index: $0) }) }
+            check("un serveur revient à sa place", removal([1]).restored(in: [list[0], list[2], list[3]]) == list)
+            check("plusieurs reviennent à leur place", removal([0, 2, 3]).restored(in: [list[1]]) == list)
+            check("liste raccourcie entre-temps", removal([3]).restored(in: [list[0]]).map(\.name) == ["A", "D"])
+            check("jamais deux fois le même", removal([1]).restored(in: list) == list)
+        }
+
         print("Rappel VPN arrêté")
         do {
             let start = Date(timeIntervalSince1970: 1_000_000)

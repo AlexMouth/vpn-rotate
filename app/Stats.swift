@@ -292,6 +292,7 @@ struct StatsPage: View {
                         serverCard(report)
                         if !model.library.servers.isEmpty {
                             ReliabilityCard()
+                            SwitchCard()
                             ServerReportCard()
                         }
                     }

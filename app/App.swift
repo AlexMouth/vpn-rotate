@@ -737,14 +737,14 @@ struct ServersView: View {
                             isPresented: Binding(get: { removal.value != nil },
                                                  set: { if !$0 { removal.value = nil } }),
                             presenting: removal.value) { server in
-            Button("Retirer", role: .destructive) { model.remove(server) }
+            Button("Retirer", role: .destructive) { model.remove([server]) }
         } message: { _ in
-            Text("La copie du fichier .conf gardée par l'application sera supprimée. Votre fichier d'origine n'est pas touché.")
+            Text("La copie du fichier .conf gardée par l'application sera supprimée. Vous pourrez annuler pendant 5 minutes. Votre fichier d'origine n'est pas touché.")
         }
         .confirmationDialog("Retirer les serveurs en double ?", isPresented: $confirmTwins.value) {
             Button("Retirer \(model.duplicates.count) doublons", role: .destructive) { model.removeDuplicates() }
         } message: {
-            Text("Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vos fichiers d'origine ne sont pas touchés.")
+            Text("Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vous pourrez annuler pendant 5 minutes. Vos fichiers d'origine ne sont pas touchés.")
         }
     }
 
@@ -2297,6 +2297,15 @@ struct Banners: View {
             if let message = model.message {
                 Banner(symbol: "exclamationmark.octagon.fill", color: .red, text: Text(verbatim: message)) {
                     Button { model.message = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.borderless).accessibilityLabel("Fermer le message")
+                }
+            }
+            if let removal = model.removal {
+                Banner(symbol: "arrow.uturn.backward.circle.fill", color: .blue, text: Text(verbatim: removal.text)) {
+                    Button("Annuler le retrait") { model.undoRemoval() }
+                        .buttonStyle(.borderedProminent)
+                        .help("Remettre dans la liste, à la même place et avec les mêmes mesures")
+                    Button { model.removal = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.borderless).accessibilityLabel("Fermer le message")
                 }
             }

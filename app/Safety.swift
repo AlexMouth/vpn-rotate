@@ -127,3 +127,38 @@ struct LibraryStore {
         return format
     }()
 }
+
+/// Serveurs retirés ensemble, gardés en mémoire quelques minutes pour pouvoir annuler
+struct Removal {
+    struct Item {
+        var server: Server
+        /// Place dans la liste avant le retrait
+        var index: Int
+        /// Contenu du .conf (nil : fichier déjà absent)
+        var config: Data?
+        var latency: Latency?
+        var record: ServerRecord?
+        var failures: ServerFailures?
+    }
+    static let delay: TimeInterval = 300
+    let id = UUID()
+    /// Dans l'ordre de la liste
+    var items: [Item]
+    var latencyDate: Date?
+    /// Serveurs restés dans la liste
+    var kept: Set<UUID> = []
+
+    var text: String {
+        items.count == 1 ? String(localized: "« \(items[0].server.name) » retiré.")
+            : String(localized: "\(items.count) serveurs retirés.")
+    }
+
+    /// La liste avec ces serveurs remis à leur place
+    func restored(in servers: [Server]) -> [Server] {
+        var result = servers
+        for item in items where !result.contains(where: { $0.id == item.server.id }) {
+            result.insert(item.server, at: min(item.index, result.count))
+        }
+        return result
+    }
+}
