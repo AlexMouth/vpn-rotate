@@ -11,9 +11,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     static let upcomingCategory = "upcoming"
     static let snoozeAction = "snooze"
     static let snoozeMinutes = 30
+    /// Rappel « VPN arrêté » (voir Reminder.swift)
+    static let offCategory = "off"
+    static let startAction = "start"
 
     /// Bouton « Reporter » touché dans la notification
     var onSnooze: (() -> Void)?
+    /// Bouton « Démarrer » touché dans le rappel
+    var onStart: (() -> Void)?
 
     /// Hors d'un paquet .app (tests), le centre de notifications n'existe pas
     private let center: UNUserNotificationCenter? =
@@ -25,8 +30,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center?.delegate = self
         let snooze = UNNotificationAction(identifier: Self.snoozeAction,
                                           title: String(localized: "Reporter de \(Self.snoozeMinutes) min"))
+        let start = UNNotificationAction(identifier: Self.startAction, title: String(localized: "Démarrer"))
         center?.setNotificationCategories([UNNotificationCategory(identifier: Self.upcomingCategory,
-                                                                  actions: [snooze], intentIdentifiers: [])])
+                                                                  actions: [snooze], intentIdentifiers: []),
+                                           UNNotificationCategory(identifier: Self.offCategory,
+                                                                  actions: [start], intentIdentifiers: [])])
     }
 
     var alerts: Bool { UserDefaults.standard.bool(forKey: Self.alertsKey) }
@@ -70,6 +78,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         if response.actionIdentifier == Self.snoozeAction {
             DispatchQueue.main.async { self.onSnooze?() }
+        } else if response.actionIdentifier == Self.startAction {
+            DispatchQueue.main.async { self.onStart?() }
         }
         completionHandler()
     }

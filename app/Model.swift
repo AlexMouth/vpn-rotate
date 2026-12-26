@@ -334,6 +334,8 @@ final class Model: ObservableObject {
     /// Dernier serveur vu « connecté » dans le journal : la durée du changement le suit
     var lastConnectedName: String?
     @Published var log: [String] = []
+    /// Le journal en phrases simples (voir Journal.swift)
+    @Published private(set) var events: [JournalEvent] = []
     @Published var stats: [ServerStat] = []
     /// Secondes passées dans chaque pays de sortie ces 7 derniers jours, pour colorer la carte
     @Published private(set) var countryWeek: [String: Double] = [:]
@@ -381,6 +383,8 @@ final class Model: ObservableObject {
     static weak var shared: Model?
     // Automatisations (Automation.swift)
     var automationCheck = Date.distantPast
+    var offReminderCheck = Date.distantPast
+    var offReminderReady = Date.distantPast
     var scheduleRetry = Date.distantPast
     var lastSSID: String?
     // Rotation intelligente (Smart.swift)
@@ -539,8 +543,9 @@ final class Model: ObservableObject {
         lastRefresh = Date()
         watchFiles()
         startTicking()
-        if notifier.alerts || notifier.changes || notifier.upcoming { enableNotifications() }
+        if notifier.alerts || notifier.changes || notifier.upcoming || OffReminder.on { enableNotifications() }
         notifier.onSnooze = { [weak self] in MainActor.assumeIsolated { self?.snooze() } }
+        notifier.onStart = { [weak self] in MainActor.assumeIsolated { self?.startFromReminder() } }
     }
 
     /// Demande l'autorisation de macOS et note si elle est refusée
@@ -708,10 +713,10 @@ final class Model: ObservableObject {
                                             QuietTimes.callsKey, QuietTimes.downloadsKey, WeeklySummary.key, MonthlyReport.key,
                                             SmartRotation.slowKey, SmartRotation.fastKey, SmartRotation.weeklyKey, SmartRotation.countryKey,
                                             LeakWatch.key, NightSchedule.onKey, WiFiRules.onKey, WiFiRules.startKey,
-                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key, DataCap.onKey, BatteryMode.onKey]
+                                            AppRules.holdOnKey, AppRules.pauseOnKey, WakeRotation.key, DataCap.onKey, BatteryMode.onKey, OffReminder.key]
     private static let backupNumbers = [NightSchedule.startKey, NightSchedule.endKey, NightSchedule.minutesKey,
                                         WakeRotation.minutesKey, Hotkey.codeKey, Hotkey.modifiersKey,
-                                        ServerSort.key, ServerGrouping.key, DataCap.gigabytesKey, BatteryMode.factorKey]
+                                        ServerSort.key, ServerGrouping.key, DataCap.gigabytesKey, BatteryMode.factorKey, OffReminder.minutesKey]
     private static let backupLists = [WiFiRules.trustedKey, AppRules.holdKey, AppRules.pauseKey]
 
     /// Écrit la sauvegarde ; rend faux en cas d'échec (message affiché)
@@ -810,6 +815,7 @@ final class Model: ObservableObject {
             let valid = switch key {
             case NightSchedule.minutesKey: NightSchedule.choices.contains(value)
             case WakeRotation.minutesKey: WakeRotation.choices.contains(value)
+            case OffReminder.minutesKey: OffReminder.choices.contains(value)
             case Hotkey.codeKey: (0..<128).contains(value)
             case Hotkey.modifiersKey: Hotkey.validModifiers(value)
             case ServerSort.key: ServerSort(rawValue: value) != nil
@@ -1242,6 +1248,7 @@ final class Model: ObservableObject {
         if changed(logPath) {
             let journal = contents(logPath)
             assign(\.log, Array(journal.split(separator: "\n").suffix(500).map(String.init)))
+            assign(\.events, Journal.events(in: journal))
             // Tout le journal : les messages de WireGuard repoussent vite les connexions au-delà de 500 lignes
             assign(\.circuit, visits(inLog: journal))
             scanLog(journal)

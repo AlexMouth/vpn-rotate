@@ -1420,6 +1420,8 @@ struct SettingsPage: View {
     @AppStorage(Notifier.alertsKey) private var notifyAlerts = true
     @AppStorage(Notifier.changesKey) private var notifyChanges = false
     @AppStorage(Notifier.upcomingKey) private var notifyUpcoming = false
+    @AppStorage(OffReminder.key) private var offReminder = true
+    @AppStorage(OffReminder.minutesKey) private var offMinutes = OffReminder.defaultMinutes
     @AppStorage(WeeklySummary.key) private var weeklySummary = true
     @AppStorage(MonthlyReport.key) private var monthlyReport = true
     @AppStorage(MenuBarSetting.key) private var menuBar = true
@@ -1701,12 +1703,22 @@ struct SettingsPage: View {
             notifyToggle($notifyUpcoming, "Juste avant un changement",
                          "Deux minutes avant, avec un bouton pour le reporter de 30 minutes.")
             Divider()
+            notifyToggle($offReminder, "VPN resté arrêté",
+                         "Un rappel avec un bouton « Démarrer », une fois par jour au plus. Jamais sur vos réseaux Wi-Fi de confiance.")
+            if offReminder {
+                Picker("Après", selection: $offMinutes) {
+                    ForEach(OffReminder.choices, id: \.self) { Text(OffReminder.label($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            Divider()
             notifyToggle($weeklySummary, "Résumé de la semaine",
                          "Le dimanche soir : données passées par le VPN, serveur le plus rapide, actions automatiques.")
             Divider()
             notifyToggle($monthlyReport, "Bilan du mois",
                          "Au début du mois : données, temps connecté, pays les plus utilisés, meilleur serveur selon la note.")
-            if model.notificationsDenied && (notifyAlerts || notifyChanges || notifyUpcoming || weeklySummary || monthlyReport) {
+            if model.notificationsDenied && (notifyAlerts || notifyChanges || notifyUpcoming || offReminder || weeklySummary || monthlyReport) {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text("macOS bloque les notifications de VPN Rotate.").font(.callout)
@@ -1994,7 +2006,7 @@ struct SettingsPage: View {
 
 // MARK: - Journal
 
-struct LogEntry {
+struct LogEntry: Equatable {
     let line: String
     let date: String?
     let time: String
@@ -2057,6 +2069,7 @@ struct LogEntry {
 private struct LogRow: Identifiable {
     let id: Int
     let entry: LogEntry
+    let text: String
     let day: String?
 }
 
@@ -2065,22 +2078,35 @@ struct LogPage: View {
     @StateObject private var search = Box("")
     @StateObject private var detailed = Box(false)
 
-    private var entries: [LogEntry] {
-        model.log.map(LogEntry.init).filter {
-            (detailed.value || $0.date != nil) &&
-            (search.value.isEmpty || $0.line.localizedCaseInsensitiveContains(search.value))
+    private var entries: [JournalEvent] {
+        let all = detailed.value
+            ? model.log.map { line in
+                let entry = LogEntry(line)
+                return JournalEvent(entry: entry, text: entry.message)
+            }
+            : model.events
+        guard !search.value.isEmpty else { return all }
+        return all.filter {
+            $0.text.localizedCaseInsensitiveContains(search.value) || $0.entry.line.localizedCaseInsensitiveContains(search.value)
         }
     }
 
-    private func rows(_ entries: [LogEntry]) -> [LogRow] {
+    /// Ce qui est affiché, prêt à coller
+    private func copied(_ shown: [JournalEvent]) -> String {
+        shown.map { detailed.value ? $0.entry.line : "\($0.entry.date ?? "") \($0.entry.time) \($0.text)" }
+            .joined(separator: "\n")
+    }
+
+    private func rows(_ events: [JournalEvent]) -> [LogRow] {
         var previous: String?
-        return entries.enumerated().map { index, entry in
+        return events.enumerated().map { index, event in
+            let entry = event.entry
             var day: String?
             if let date = entry.date {
                 if date != previous { day = LogEntry.day(date) }
                 previous = date
             }
-            return LogRow(id: index, entry: entry, day: day)
+            return LogRow(id: index, entry: entry, text: event.text, day: day)
         }
     }
 
@@ -2099,7 +2125,7 @@ struct LogPage: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(entry.time).monospacedDigit().foregroundStyle(.secondary)
                             Image(systemName: entry.style.symbol).foregroundStyle(entry.style.color).frame(width: 18)
-                            Text(entry.message).textSelection(.enabled)
+                            Text(row.text).textSelection(.enabled)
                         }
                         .padding(.vertical, 4)
                     } else {
@@ -2141,13 +2167,13 @@ struct LogPage: View {
                 .frame(maxWidth: 280)
                 Spacer()
                 Picker("Affichage", selection: $detailed.value) {
-                    Text("Événements").tag(false)
-                    Text("Tout").tag(true)
+                    Text("Simple").tag(false)
+                    Text("Technique").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(shown.map(\.line).joined(separator: "\n"), forType: .string)
+                    NSPasteboard.general.setString(copied(shown), forType: .string)
                 } label: { Label("Copier", systemImage: "doc.on.doc") }
                     .help("Copier les lignes affichées")
                     .disabled(shown.isEmpty)
@@ -2204,7 +2230,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .leaks: "fuite dns ipv6 adresse leak address test"
         case .speed: "débit vitesse rapide lent cloudflare speed fast slow latency temps de réponse"
         case .dataCap: "données go forfait limite quota data cap gb"
-        case .notifications: "alerte prévenir résumé semaine mois alert notify summary weekly monthly"
+        case .notifications: "rappel arrêté reminder stopped alerte prévenir résumé semaine mois alert notify summary weekly monthly"
         case .menuBar: "icône couleur compte à rebours menu bar icon countdown"
         case .hotkey: "clavier touche raccourci keyboard shortcut hotkey"
         case .shortcuts: "applescript raccourcis siri shortcuts automation"

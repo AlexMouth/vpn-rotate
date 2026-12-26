@@ -62,6 +62,7 @@ extension Model {
         followWiFiRules()
         followAppPause(now)
         followQuietTimes(now)
+        followOffReminder(now)
         warnBeforeChange(now)
         followSchedule(now)
         smartRotation(now)

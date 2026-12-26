@@ -120,6 +120,47 @@ struct AppTests {
                   && !Updater.isNewer("2.9", than: "2.9"))
         }
 
+        print("Journal lisible")
+        do {
+            let text = """
+            2026-12-20 01:50:00 installation terminée
+            [#] wg setconf utun4 /dev/fd/63
+            2026-12-20 01:50:01 DNS restaurés : Wi-Fi
+            2026-12-20 01:50:02 connecté : wg-US-FL-49
+            2026-12-20 01:50:02 IPv6 hors tunnel bloqué : ::/1
+            2026-12-20 01:50:02 connexion en 4,5 s
+            2026-12-20 01:50:05 vérification : DNS OK, accès IP OK, résolution OK, interface en12
+            2026-12-20 01:55:00 sans réponse : wg-US-FL-49, Internet ne passe plus, reconnexion demandée
+            2026-12-20 01:55:05 vérification : DNS OK, accès IP OK, résolution KO, interface en12
+            2026-12-20 01:55:06 événement nouveau
+            2026-12-20 01:56:29 VPN arrêté
+            2026-12-20 01:56:30 IPv6 rétabli : ::/1
+            2026-12-20 01:57:00 VPN arrêté
+            """
+            let events = Journal.events(in: text)
+            let country = countryName("US"), time = 4.5.formatted(.number.precision(.fractionLength(1)).locale(french))
+            check("phrases simples, sans détail technique", events.map(\.text) == [
+                "Réglages appliqués", "Connecté à wg-US-FL-49 (\(country)) en \(time) s", "wg-US-FL-49 (\(country)) ne répond plus",
+                "Problème de connexion : noms des sites", "Événement nouveau", "VPN arrêté"])
+            check("heure et ligne d'origine gardées", events[1].entry.time == "01:50:02" && events[1].entry.line.hasSuffix("connecté : wg-US-FL-49"))
+            check("les plus récents d'abord gardés", Journal.events(in: text, limit: 1).map(\.text) == ["VPN arrêté"])
+            check("journal vide", Journal.events(in: "").isEmpty)
+        }
+
+        print("Rappel VPN arrêté")
+        do {
+            let start = Date(timeIntervalSince1970: 1_000_000)
+            func due(_ hours: Double, last: Double? = nil) -> Bool {
+                OffReminder.due(since: start, last: last.map { start.addingTimeInterval($0 * 3600) }, minutes: 120,
+                                now: start.addingTimeInterval(hours * 3600))
+            }
+            check("pas avant le délai", !due(1.9))
+            check("au bout du délai", due(2))
+            check("une seule fois par jour", !due(20, last: 2) && due(26, last: 2))
+            // VPN arrêté, l'app ne contrôle que toutes les 60 s, avec 10 s de tolérance
+            check("rythme normal non pris pour une veille", OffReminder.sleepGap > 70)
+        }
+
         print("Adresse IP")
         do {
             let reply = #"{"ip":"192.0.2.7","success":true,"city":"Zurich","country":"Switzerland","country_code":"CH","latitude":47.37,"longitude":8.54,"connection":{"asn":64500,"org":"Essai SA"}}"#

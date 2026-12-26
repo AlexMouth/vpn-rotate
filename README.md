@@ -14,7 +14,7 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Carte du monde en plein écran : position actuelle et circuit des serveurs visités. Un panneau à gauche regroupe l'état, les commandes et le menu ; la liste des serveurs s'y affiche et la carte montre leurs pays. Réglages, journal et statistiques s'ouvrent par-dessus la carte. Cartes et commandes en Liquid Glass
 - Débit en direct, statistiques par serveur et hors VPN, avec export CSV. Le détail heure par heure couvre environ les 90 derniers jours enregistrés ; les jours plus anciens sont gardés sous forme de totaux par jour
 - Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe (sauf pendant une pause). Les adresses des serveurs désignés par un nom sont gardées pour pouvoir se reconnecter
-- Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, et en option chaque changement de serveur (tant que l'application est ouverte)
+- Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, rappel quand le VPN est resté arrêté longtemps (2 h par défaut, réglable, jamais sur les Wi-Fi de confiance), et en option chaque changement de serveur (tant que l'application est ouverte)
 - Icône dans la barre des menus : état du VPN (en couleur quand l'adresse réelle est visible), IP, changement de serveur, pause et arrêt ; l'application y reste quand sa fenêtre est fermée
 - Raccourci clavier (en option, dans les réglages, ⌃⌥⌘N par défaut, modifiable) : change de serveur depuis n'importe quelle app, tant que l'application est ouverte, sans autorisation d'accessibilité
 - Horaires (en option, dans les réglages) : un autre rythme de rotation sur une plage horaire, par exemple aucun changement de serveur la nuit
@@ -36,7 +36,7 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Ouverture à la connexion au Mac (en option, depuis le dossier Applications) : seule l'icône apparaît, sans la fenêtre
 - Mises à jour depuis l'application : recherche quotidienne des nouvelles versions publiées ici, installation et relance en un clic. Chaque version est signée par l'auteur : l'application refuse une archive modifiée
 - En français ou en anglais : l'application suit la langue du Mac
-- Réglages et journal
+- Réglages et journal : phrases simples par défaut, détail technique au choix
 
 ## Télécharger
 
