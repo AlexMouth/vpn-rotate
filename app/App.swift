@@ -2432,6 +2432,10 @@ struct RotationApp: App {
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
             .defaultSize(width: 1080, height: 740)
+            .commands {
+                // Sous « À propos », comme dans les autres applications Mac
+                CommandGroup(after: .appInfo) { UpdateCommand(updater: updater) }
+            }
         MenuBarExtra(isInserted: $menuBar) {
             MenuBarMenu(model: model, updater: updater)
         } label: {

@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import SwiftUI
 
 /// Dernière version publiée dans les Releases GitHub du projet
 struct Release: Equatable {
@@ -215,4 +216,55 @@ struct UpdateError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
+}
+
+/// « Rechercher les mises à jour… » du menu VPN Rotate : la réponse s'affiche dans une petite fenêtre
+struct UpdateCommand: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Button("Rechercher les mises à jour…") { Task { await updater.checkFromMenu() } }
+            .disabled(updater.busy)
+    }
+}
+
+extension Updater {
+    func checkFromMenu() async {
+        guard !busy else { return }
+        await check()
+        if let release = available {
+            let answer = await Self.ask(String(localized: "VPN Rotate \(release.version) est disponible"),
+                                        String(localized: "Vous avez la version \(current). L'application se relance après l'installation."),
+                                        buttons: [String(localized: "Installer et relancer"), String(localized: "Plus tard"),
+                                                  String(localized: "Voir les nouveautés")])
+            switch answer {
+            case .alertFirstButtonReturn: await install(release)
+            case .alertThirdButtonReturn: NSWorkspace.shared.open(release.page)
+            default: break
+            }
+        } else if phase == .upToDate {
+            _ = await Self.ask(String(localized: "VPN Rotate est à jour"),
+                               String(localized: "La version \(current) est la plus récente."), buttons: ["OK"])
+        }
+        // Recherche ou installation ratée
+        if case .failed(let message) = phase {
+            _ = await Self.ask(String(localized: "Mises à jour"), message, buttons: ["OK"])
+        }
+    }
+
+    /// Lancée par la boucle principale et non par la tâche en cours : le suivi du VPN continue pendant que la fenêtre attend
+    private static func ask(_ title: String, _ text: String, buttons: [String]) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { done in
+            RunLoop.main.perform {
+                MainActor.assumeIsolated {
+                    let alert = NSAlert()
+                    alert.messageText = title
+                    alert.informativeText = text
+                    buttons.forEach { alert.addButton(withTitle: $0) }
+                    NSApp.activate(ignoringOtherApps: true)
+                    done.resume(returning: alert.runModal())
+                }
+            }
+        }
+    }
 }

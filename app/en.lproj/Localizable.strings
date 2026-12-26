@@ -952,3 +952,9 @@
 "position approximative" = "approximate location";
 "Position inconnue" = "Unknown location";
 "%@ à %@" = "%1$@ at %2$@";
+"Rechercher les mises à jour…" = "Check for Updates…";
+"VPN Rotate %@ est disponible" = "VPN Rotate %@ is available";
+"Vous avez la version %@. L'application se relance après l'installation." = "You have version %@. The app relaunches after installing.";
+"Plus tard" = "Later";
+"Voir les nouveautés" = "See what's new";
+"La version %@ est la plus récente." = "Version %@ is the latest.";
