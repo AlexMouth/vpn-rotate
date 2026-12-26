@@ -155,7 +155,7 @@ enum Screens {
         let missing = screen.texts.map { Bundle.main.localizedString(forKey: $0, value: nil, table: nil) }
             .filter { !all.contains(Reading.plain($0)) }
         let english = Bundle.main.preferredLocalizations.first == "en"
-        let french = english ? read.filter { $0.range(of: #"\d (j|Go|Mo)\b"#, options: .regularExpression) != nil } : []
+        let french = english ? read.filter { $0.range(of: #"\d ?(j ?\d|(Go|Mo)\b)"#, options: .regularExpression) != nil } : []
         var problems: [String] = []
         for (title, lines) in [("texte coupé", read.filter(Reading.isCut)), ("texte absent ou coupé", missing), ("resté en français", french)]
             where !lines.isEmpty { problems.append(title + " : " + lines.joined(separator: " | ")) }
