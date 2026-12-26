@@ -82,7 +82,7 @@ struct DataCapCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if on {
                 Divider()
                 HStack {

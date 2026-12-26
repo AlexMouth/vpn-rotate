@@ -1,0 +1,385 @@
+// Dessine les écrans de l'application avec des données inventées, puis les contrôle.
+// Rien n'apparaît sur le Mac : pas de fenêtre visible, pas de réseau, pas de VPN.
+import SwiftUI
+import Vision
+
+/// Un écran à dessiner. `tall` : page entière, sans défilement.
+struct Screen {
+    var name: String
+    var size = CGSize(width: 1080, height: 740)
+    var dark = false
+    /// Textes à retrouver sur l'image, en entier (en français : la traduction est cherchée toute seule)
+    var texts: [String] = []
+    var prepare: @MainActor (Model) -> Void = { _ in }
+    var view: @MainActor (Model) -> AnyView
+}
+
+/// Lit le texte d'une image, sur le Mac, sans rien envoyer
+enum Reading {
+    /// Les textes de l'application qui contiennent « … » exprès : leur dernier mot avant « … »
+    static let wanted: Set<String> = {
+        guard let path = Bundle.main.path(forResource: "textes", ofType: "txt"),
+              let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+        return Set(words(before: text))
+    }()
+
+    static func plain(_ text: String) -> String {
+        String(text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .filter { $0.isLetter || $0.isNumber }.map { twins[$0] ?? $0 })
+    }
+
+    /// La lecture rend parfois des lettres russes identiques aux nôtres à l'œil (« Kееp »)
+    static let twins = Dictionary(uniqueKeysWithValues: zip("асеікорхуѕј", "aceikopxysj"))
+
+    /// Le mot collé à chaque « … »
+    static func words(before text: String) -> [String] {
+        let parts = text.replacingOccurrences(of: "...", with: "…").components(separatedBy: "…")
+        return parts.dropLast().map { plain($0.split(whereSeparator: \.isWhitespace).last.map(String.init) ?? "") }
+    }
+
+    static func isCut(_ line: String) -> Bool { words(before: line).contains { !wanted.contains($0) } }
+
+    /// Les pages longues sont lues par morceaux qui se recouvrent : en une fois, les petits textes sont perdus
+    static func lines(_ image: NSBitmapImageRep, zoom: Int = 2) -> [String] {
+        guard let whole = image.cgImage else { return [] }
+        let scale = Double(whole.width) / Double(image.size.width), step = Int(600 * scale), height = Int(700 * scale)
+        let tops = Array(stride(from: 0, to: max(1, whole.height - height + step), by: step))
+        let lock = NSLock()
+        var lines = [[String]](repeating: [], count: tops.count)
+        DispatchQueue.concurrentPerform(iterations: tops.count) { index in
+            guard let part = whole.cropping(to: CGRect(x: 0, y: tops[index], width: whole.width, height: min(height, whole.height - tops[index]))),
+                  let large = enlarged(part, zoom) else { return }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            // Sans correction : elle devinerait la fin des mots coupés
+            request.usesLanguageCorrection = false
+            request.recognitionLanguages = Bundle.main.preferredLocalizations.first == "en" ? ["en-US"] : ["fr-FR"]
+            try? VNImageRequestHandler(cgImage: large).perform([request])
+            let found = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            lock.withLock { lines[index] = found }
+        }
+        return lines.flatMap { $0 }
+    }
+
+    /// Plus grand : les petits textes se lisent mieux
+    static func enlarged(_ image: CGImage, _ zoom: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: image.width * zoom, height: image.height * zoom, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width * zoom, height: image.height * zoom))
+        return context.makeImage()
+    }
+}
+
+@main @MainActor
+enum Screens {
+    static var failures = 0
+    static let now = Date()
+    static let minimum = CGSize(width: 900, height: 640)
+
+    static func check(_ name: String, _ result: Bool, _ detail: String = "") {
+        print(result ? "  ok   \(name)" : "  ÉCHEC \(name) \(detail)")
+        if !result { failures += 1 }
+    }
+
+    static func main() {
+        guard CommandLine.arguments.count > 1, let bundle = Bundle.main.bundleIdentifier,
+              bundle.hasPrefix("local.vpnrotate.screens") else { print("Lancer tests/screens.sh"); exit(2) }
+        let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+        let defaults = UserDefaults.standard
+        defaults.removePersistentDomain(forName: bundle)
+        // Ni réseau, ni demande d'autorisation, ni guide de bienvenue
+        for key in [Notifier.alertsKey, Notifier.changesKey, Notifier.upcomingKey, OffReminder.key, Updater.autoKey] {
+            defaults.set(false, forKey: key)
+        }
+        defaults.set(true, forKey: Welcome.doneKey)
+        // Toujours les barres de défilement larges : c'est là que la place manque le plus
+        defaults.set("Always", forKey: "AppleShowScrollBars")
+        NSApplication.shared.setActivationPolicy(.accessory)
+
+        let model = Model()
+        quiet(model)
+        fill(model)
+        let updater = Updater()
+        for screen in screens {
+            fill(model)
+            screen.prepare(model)
+            quiet(model)
+            let root = screen.view(model).environmentObject(model).environmentObject(updater)
+                .transaction { $0.disablesAnimations = true }
+            draw(AnyView(root), screen, in: folder)
+        }
+        defaults.removePersistentDomain(forName: bundle)
+        print(failures == 0 ? "\(screens.count) écrans contrôlés" : "\(failures) écran(s) à revoir")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    /// Le modèle ne relit rien et ne demande rien à Internet
+    static func quiet(_ model: Model) {
+        model.timer?.invalidate()
+        model.lastRefresh = .distantFuture
+        model.lastIPFetch = .distantFuture
+        model.automationCheck = .distantFuture
+    }
+
+    static func draw(_ view: AnyView, _ screen: Screen, in folder: URL) {
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: screen.size)
+        // Bien loin des écrans : la fenêtre est dessinée par macOS sans jamais se voir
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -30000, y: -30000), size: screen.size),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: screen.dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.orderFrontRegardless()
+        // Le temps que SwiftUI place tout
+        for _ in 0..<8 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+            host.layoutSubtreeIfNeeded()
+        }
+        guard let image = capture(window, host), let data = image.representation(using: .png, properties: [:]) else {
+            return check(screen.name, false, "image impossible")
+        }
+        try? data.write(to: folder.appendingPathComponent(screen.name + ".png"))
+        var problems = review(Reading.lines(image), screen)
+        // Un mot mal lu ne compte pas : le défaut doit se voir aussi sur une image plus grande
+        if !problems.isEmpty { problems = review(Reading.lines(image, zoom: 3), screen) }
+        check(screen.name, problems.isEmpty, problems.joined(separator: " ; "))
+        window.contentView = nil
+        window.close()
+    }
+
+    static func review(_ read: [String], _ screen: Screen) -> [String] {
+        let all = Reading.plain(read.joined(separator: " "))
+        let missing = screen.texts.map { Bundle.main.localizedString(forKey: $0, value: nil, table: nil) }
+            .filter { !all.contains(Reading.plain($0)) }
+        let english = Bundle.main.preferredLocalizations.first == "en"
+        let french = english ? read.filter { $0.range(of: #"\d (j|Go|Mo)\b"#, options: .regularExpression) != nil } : []
+        var problems: [String] = []
+        for (title, lines) in [("texte coupé", read.filter(Reading.isCut)), ("texte absent ou coupé", missing), ("resté en français", french)]
+            where !lines.isEmpty { problems.append(title + " : " + lines.joined(separator: " | ")) }
+        if read.count < 5 { problems.append("écran presque vide") }
+        return problems
+    }
+
+    /// L'image de notre seule fenêtre, avec le verre et la transparence comme à l'écran.
+    /// Sans l'accès « Enregistrement de l'écran », rien n'est demandé : l'image est faite sans le verre.
+    static func capture(_ window: NSWindow, _ host: NSView) -> NSBitmapImageRep? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if CGPreflightScreenCaptureAccess(), let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage") {
+            let function = unsafeBitCast(symbol, to: Capture.self)
+            // 8 : cette fenêtre seulement ; 1 | 16 : sans son ombre, un point par pixel
+            if let image = function(.null, 8, UInt32(window.windowNumber), 1 | 16)?.takeRetainedValue() {
+                return NSBitmapImageRep(cgImage: image)
+            }
+        }
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: image)
+        return image
+    }
+
+    // MARK: - Écrans
+
+    static func home(_ page: Page = .home, _ sheet: AnyView? = nil) -> AnyView {
+        let servers = page == .servers
+        let leading = servers ? PanelWidth.servers : PanelWidth.control
+        let preview = MapPreview()
+        return AnyView(ZStack(alignment: .topLeading) {
+            DashboardView(leading: leading, serversOpen: servers, preview: preview)
+            Group {
+                if servers {
+                    ServersView(preview: preview, add: {}, close: {})
+                        .frame(width: PanelWidth.servers - PanelWidth.margin)
+                        .frame(maxHeight: .infinity)
+                        .panelClip().panelGlass()
+                } else {
+                    ControlPanel(page: .constant(.home))
+                }
+            }
+            .padding(.trailing, PanelWidth.margin)
+            Banners()
+                .padding(.top, 14).padding(.leading, leading + 14).padding(.trailing, 64)
+                .frame(maxWidth: .infinity, alignment: .top)
+            if let sheet { FloatingSheet(title: page.label, close: {}) { sheet } }
+        })
+    }
+
+    static func settings(_ tab: SettingsTab) -> (Model) -> Void {
+        { _ in UserDefaults.standard.set(tab.rawValue, forKey: "settingsTab") }
+    }
+
+    static var screens: [Screen] {
+        var list = [
+            Screen(name: "carte", texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter", "Statistiques", "Réglages"]) { _ in home() },
+            Screen(name: "carte-petite", size: minimum, texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter", "Journal"]) { _ in home() },
+            Screen(name: "carte-sombre", dark: true, texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter"]) { _ in home() },
+            Screen(name: "circuit", prepare: { _ in UserDefaults.standard.set(true, forKey: "showCircuit") }) { _ in home() },
+            Screen(name: "arret", texts: ["Statistiques"], prepare: stop) { _ in home() },
+            Screen(name: "pause", texts: ["Reprendre", "Arrêter"], prepare: pause) { _ in home() },
+            Screen(name: "vide", size: minimum, prepare: empty) { _ in home() },
+            Screen(name: "bandeaux", size: minimum, prepare: banners) { _ in home() },
+            Screen(name: "serveurs", texts: ["Se connecter", "Connecté", "Rester sur ce serveur"]) { _ in home(.servers) },
+            Screen(name: "serveurs-petite", size: minimum, texts: ["Se connecter", "Connecté", "Rester sur ce serveur"]) { _ in home(.servers) },
+            Screen(name: "listes", size: CGSize(width: 520, height: 520)) { _ in AnyView(ServerListsSheet()) },
+            Screen(name: "bienvenue", size: CGSize(width: 620, height: 620), prepare: empty) { _ in AnyView(WelcomeView(close: {})) },
+            Screen(name: "statistiques", size: CGSize(width: 900, height: 3700)) { _ in home(.stats, AnyView(StatsPage())) },
+            Screen(name: "statistiques-sombre", size: CGSize(width: 900, height: 3700), dark: true) { _ in home(.stats, AnyView(StatsPage())) },
+            Screen(name: "journal", size: minimum) { _ in home(.log, AnyView(LogPage())) },
+        ]
+        for tab in SettingsTab.allCases {
+            list.append(Screen(name: "reglages-\(tab)", size: CGSize(width: 900, height: 2000), prepare: settings(tab)) { _ in
+                home(.settings, AnyView(SettingsPage()))
+            })
+        }
+        return list
+    }
+
+    // MARK: - Données inventées
+
+    static let names = ["CH-DE-9", "FR#12", "NL-FREE#4", "US-NY#231", "JP#7", "SE-AU#2", "BR#18", "IS#3"]
+    static let servers: [Server] = names.enumerated().map { index, name in
+        Server(id: UUID(uuidString: "00000000-0000-0000-0000-00000000000\(index + 1)")!, name: name,
+               enabled: index != 6, favorite: index < 2, provider: index < 6 ? "Exemple VPN" : "",
+               kinds: index == 0 || index == 5 ? [.secureCore] : index == 1 ? [.p2p] : index == 2 ? [.free] : [])
+    }
+
+    static func stop(_ model: Model) {
+        model.installed = false
+        model.currentID = nil
+        model.interface = nil
+        model.lastChange = nil
+        model.applied = nil
+        model.live.record(nil, oldest: 0, connection: nil)
+    }
+
+    static func pause(_ model: Model) {
+        model.currentID = nil
+        model.interface = nil
+        model.lastChange = nil
+        let start = Int(now.timeIntervalSince1970) - 300
+        model.paused = Pause(file: "\(start) \(start + 1200) 0")
+    }
+
+    static func empty(_ model: Model) {
+        stop(model)
+        model.library = Library()
+        model.ip = nil
+        model.circuit = []
+    }
+
+    static func banners(_ model: Model) {
+        model.message = String(localized: "La liste de serveurs n'a pas pu être lue. Rien ne sera enregistré, pour ne pas l'écraser : quittez puis rouvrez l'application.")
+        model.library.minutes = 60
+    }
+
+    static func fill(_ model: Model) {
+        UserDefaults.standard.set(false, forKey: "showCircuit")
+        let started = now.addingTimeInterval(-1100)
+        var library = Library()
+        library.servers = servers
+        model.library = library
+        model.applied = library.service
+        model.installed = true
+        model.hasWireGuard = true
+        model.statsEnabled = true
+        model.scriptsOutdated = false
+        model.paused = nil
+        model.message = nil
+        model.uplink = .wifi
+        model.interval = 1800
+        model.activeNames = Dictionary(uniqueKeysWithValues: library.selected.enumerated().map {
+            (String(format: "vpn%02d", $0.offset + 1), $0.element.name)
+        })
+        model.currentID = "vpn02"
+        model.interface = "utun9"
+        model.lastChange = started
+        model.ip = IPInfo(ip: "203.0.113.24", city: "Paris", country: "FR", org: "AS64500 Exemple Hosting", loc: "48.85,2.35")
+        model.ipError = false
+        model.ipChange = started
+        model.homeLocation = "45.76,4.84"
+        for (server, ms) in zip(servers, [38, 12, 24, 96, 240, 51, 0, 60]) {
+            model.latencies[server.id] = ms == 0 ? .silent : .time(Double(ms))
+        }
+        model.latencyDate = now.addingTimeInterval(-600)
+        for (server, mbps) in zip(servers, [310.0, 742, 88, 205, 64, 280]) {
+            model.speeds[server.id] = SpeedResult(mbps: mbps, date: now.addingTimeInterval(-7200), ms: 25)
+            model.speedHistory[server.id] = (0..<8).map {
+                SpeedPoint(date: now.addingTimeInterval(Double($0 - 8) * 86400), mbps: mbps * (0.8 + Double($0 % 3) * 0.1), ms: 20 + Double($0))
+            }
+            model.records[server.id] = ServerRecord(switchTimes: [3.2, 4.1, 2.8], drops: mbps < 100 ? [now.addingTimeInterval(-90000)] : [],
+                                                   lastUsed: now.addingTimeInterval(-3600), uses: 14)
+        }
+        model.switches = (0..<24).map {
+            SwitchPoint(date: now.addingTimeInterval(Double($0 - 24) * 1800), server: names[$0 % 6], seconds: 2.4 + Double($0 % 5) * 0.6)
+        }
+        model.circuit = [0, 3, 5, 1].enumerated().map { index, server in
+            let start = started.addingTimeInterval(Double(index - 3) * 1800)
+            return Visit(id: index + 1, name: names[server], start: start,
+                         end: index == 3 ? nil : start.addingTimeInterval(1800), switchTime: 3.4)
+        }
+        model.serverLists = [ServerList(name: "Streaming", servers: [servers[1].id, servers[3].id]),
+                             ServerList(name: "Pays voisins de la France, pour le travail", servers: servers.prefix(3).map(\.id))]
+        model.profiles = [Profile(name: "Travail", library: library), Profile(name: "Un seul serveur, le plus rapide", library: library)]
+        history(model)
+        journal(model)
+        model.ipLog = (0..<6).map {
+            IPLogEntry(date: now.addingTimeInterval(Double(-$0) * 1800), ip: "198.51.100.\(20 + $0)",
+                       city: ["Paris", "Zurich", "Amsterdam"][$0 % 3], country: ["FR", "CH", "NL"][$0 % 3], server: names[$0 % 3])
+        }
+        model.smartLog = [SmartEvent(date: now.addingTimeInterval(-5000), kind: .slow, text: "NL-FREE#4 : 12 Mbit/s"),
+                          SmartEvent(date: now.addingTimeInterval(-9000), kind: .wake, text: "FR#12")]
+        model.leakReport = LeakReport(date: now, items: [
+            LeakItem(title: String(localized: "Tunnel VPN"), detail: "utun9", ok: true),
+            LeakItem(title: String(localized: "Adresse publique"), detail: "203.0.113.24 · AS64500 Exemple Hosting", ok: nil),
+            LeakItem(title: String(localized: "Serveurs DNS"), detail: "192.0.2.53", ok: false),
+        ])
+        let second = 1_000_000.0 / 8
+        for index in 0..<90 {
+            let wave = 40 + 30 * sin(Double(index) / 7)
+            model.live.record(Sample(id: index, down: wave * second, up: wave * second / 6), oldest: 30,
+                              connection: Connection(start: started, recorded: (1_840_000_000, 212_000_000),
+                                                     received: 1_840_000_000, sent: 212_000_000))
+        }
+    }
+
+    static func history(_ model: Model) {
+        let hour = Calendar.current.dateInterval(of: .hour, for: now)!.start
+        var entries: [HistoryEntry] = [], totals: [String: ServerStat] = [:]
+        for step in 0..<400 {
+            let index = step % 6, server = servers[index]
+            let entry = HistoryEntry(hour: hour.addingTimeInterval(Double(-step) * 3600), server: server.id.uuidString, seconds: 3000,
+                                     received: Int64(180_000_000 * (1 + step % 7)), sent: Int64(21_000_000 * (1 + step % 4)))
+            entries.append(entry)
+            var stat = totals[entry.server] ?? ServerStat(id: entry.server, name: server.name)
+            stat.seconds += entry.seconds
+            stat.received += entry.received
+            stat.sent += entry.sent
+            totals[entry.server] = stat
+        }
+        model.history = entries.reversed()
+        model.stats = totals.values.sorted { $0.bytes > $1.bytes }
+        model.statsSince = hour.addingTimeInterval(-400 * 3600)
+        model.offline = (0..<20).map {
+            HistoryEntry(hour: hour.addingTimeInterval(Double(-$0 * 9) * 3600), server: offlineID, seconds: 500, received: 30_000_000, sent: 4_000_000)
+        }
+        model.updateCountryWeek()
+    }
+
+    static func journal(_ model: Model) {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        var lines: [String] = []
+        for step in 0..<20 {
+            let time = now.addingTimeInterval(Double(step - 20) * 1800)
+            lines.append("\(format.string(from: time)) connecté : \(names[step % 6])")
+            lines.append("\(format.string(from: time.addingTimeInterval(1))) connexion en 3,\(step % 9) s")
+            if step == 14 {
+                lines.append("\(format.string(from: time.addingTimeInterval(400))) sans réponse : \(names[2]), Internet ne passe plus, reconnexion demandée")
+            }
+        }
+        model.log = lines
+        model.events = Journal.events(in: lines.joined(separator: "\n"))
+    }
+}

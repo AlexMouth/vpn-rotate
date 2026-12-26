@@ -348,6 +348,6 @@ struct QuietCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.setting)
     }
 }

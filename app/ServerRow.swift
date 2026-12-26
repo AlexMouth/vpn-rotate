@@ -69,17 +69,21 @@ extension ServersView {
                         .font(.caption).foregroundStyle(.orange)
                         .help("Plusieurs pannes en 24 h : ce serveur est essayé en dernier jusque-là")
                 }
+                // Sous le nom : à côté des boutons, la place manque et tout se coupe
+                HStack(spacing: 12) {
+                    if let score = scores[server.id] { ScoreLabel(score: score) }
+                    if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
+                }
+                .fixedSize()
             }
-            Spacer()
-            if let score = scores[server.id] { ScoreLabel(score: score) }
-            if let latency = model.latencies[server.id] { latencyLabel(latency, fastest: fastest) }
+            Spacer(minLength: 0)
             if connected {
                 Label("Connecté", systemImage: VPNState.connected.symbol)
-                    .font(.callout.weight(.semibold)).foregroundStyle(.green)
+                    .font(.callout.weight(.semibold)).foregroundStyle(.green).fixedSize()
             } else if single {
-                Button("Se connecter") { model.connectOnly(server) }.disabled(!canConnect)
+                Button("Se connecter") { model.connectOnly(server) }.disabled(!canConnect).fixedSize()
             } else if let id {
-                Button("Se connecter") { model.changeNow(id) }.disabled(model.busy)
+                Button("Se connecter") { model.changeNow(id) }.disabled(model.busy).fixedSize()
                     .help("Jusqu'au prochain changement")
             }
             if !single {
@@ -101,6 +105,7 @@ extension ServersView {
                 .accessibilityLabel("Retirer \(server.name)")
         }
         .padding(.vertical, 6)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .onHover { inside in
             let code = countryCode(in: server.name)
             if inside { preview.country = code } else if preview.country == code { preview.country = nil }

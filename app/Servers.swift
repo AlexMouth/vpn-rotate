@@ -30,20 +30,28 @@ struct ServersView: View {
     let close: () -> Void
 
     var body: some View {
-        Group {
-            if model.library.servers.isEmpty {
-                ContentUnavailableView {
-                    Label("Aucun serveur", systemImage: "square.and.arrow.down")
-                } description: {
-                    Text("Glissez ici les fichiers WireGuard .conf de votre fournisseur VPN (ou une archive .zip), ou choisissez-les.")
-                } actions: {
-                    Button("Ajouter des fichiers .conf", action: add).buttonStyle(.borderedProminent)
+        // L'en-tête au-dessus de la liste, et non par-dessus : macOS comptait deux fois sa hauteur
+        VStack(spacing: 0) {
+            // Place des boutons de la fenêtre
+            WindowDragArea().frame(height: 26)
+            header.frame(height: 56)
+            if model.library.servers.count > 1 { searchField }
+            Divider()
+            Group {
+                if model.library.servers.isEmpty {
+                    ContentUnavailableView {
+                        Label("Aucun serveur", systemImage: "square.and.arrow.down")
+                    } description: {
+                        Text("Glissez ici les fichiers WireGuard .conf de votre fournisseur VPN (ou une archive .zip), ou choisissez-les.")
+                    } actions: {
+                        Button("Ajouter des fichiers .conf", action: add).buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    list
                 }
-            } else {
-                list
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             if dropping.value {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -62,15 +70,6 @@ struct ServersView: View {
             model.addFiles(urls.filter(\.isFileURL))
             return true
         } isTargeted: { dropping.value = $0 }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                // Place des boutons de la fenêtre, au-dessus de l'en-tête
-                WindowDragArea().frame(height: 26)
-                header.frame(height: 56)
-                if model.library.servers.count > 1 { searchField }
-                Divider()
-            }
-        }
         .modifier(ProviderPrompt(server: naming, text: providerText) { server, name in
             binding(server).wrappedValue.provider = name
         })

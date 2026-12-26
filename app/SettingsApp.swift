@@ -13,7 +13,7 @@ extension SettingsPage {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch)
+        .toggleStyle(.setting)
     }
 
     var notifications: some View {
@@ -71,7 +71,7 @@ extension SettingsPage {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if menuBar {
                 Divider()
                 Toggle(isOn: $menuBarColor) {
@@ -84,7 +84,7 @@ extension SettingsPage {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.setting)
                 Divider()
                 Toggle(isOn: $menuBarCountdown) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -94,7 +94,7 @@ extension SettingsPage {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.setting)
             }
         }
     }
@@ -111,7 +111,7 @@ extension SettingsPage {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             .onChange(of: hotkeyOn) { hotkey.update() }
             HStack(spacing: 8) {
                 if hotkey.recording {
@@ -216,7 +216,7 @@ extension SettingsPage {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             // Toujours possible de désactiver, même depuis un autre dossier
             .disabled(!loginItem.inApplications && !loginItem.requested)
             if loginItem.status == .requiresApproval {
@@ -282,7 +282,7 @@ extension SettingsPage {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
         }
     }
 
@@ -327,4 +327,19 @@ extension SettingsPage {
             }
         }
     }
+}
+
+/// Un réglage : le texte à gauche, l'interrupteur toujours au bord droit de la carte
+struct SettingToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch).labelsHidden()
+        }
+    }
+}
+
+extension ToggleStyle where Self == SettingToggleStyle {
+    static var setting: SettingToggleStyle { SettingToggleStyle() }
 }

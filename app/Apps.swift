@@ -221,7 +221,7 @@ struct AppsCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if pauseOn { AppListEditor(key: AppRules.pauseKey) }
             if let name = model.appPause {
                 Label("En pause : \(name) est ouverte.", systemImage: "pause.circle.fill")
@@ -236,7 +236,7 @@ struct AppsCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if wakeOn {
                 Picker("Après une veille d'au moins", selection: $wakeMinutes) {
                     ForEach(WakeRotation.choices, id: \.self) { Text(WakeRotation.label($0)).tag($0) }

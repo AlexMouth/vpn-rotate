@@ -127,7 +127,7 @@ struct ReliabilityCard: View {
                     String(localized: "\($0.formatted(.number.precision(.fractionLength(1)).locale(french))) s en moyenne")
                 } ?? "—")
                 figure("Serveur le moins stable", worst.map {
-                    String(localized: "\($0.0) (\($0.1) coupures)")
+                    $0.1 == 1 ? String(localized: "\($0.0) (1 coupure)") : String(localized: "\($0.0) (\($0.1) coupures)")
                 } ?? String(localized: "Aucun"))
             }
             Text("Coupures par jour, 30 derniers jours").font(.caption).foregroundStyle(.secondary)

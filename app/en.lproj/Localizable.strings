@@ -723,6 +723,8 @@
 "Compte ce qui passe par le VPN depuis le 1er du mois, reçu et envoyé." = "Counts what goes through the VPN since the 1st of the month, received and sent.";
 "Limite par mois" = "Limit per month";
 "Go" = "GB";
+"Mo" = "MB";
+"%lld j %lld h" = "%1$lld d %2$lld h";
 "Limite" = "Limit";
 "Ce mois : %@ sur %@ (%lld %%)" = "This month: %@ of %@ (%lld%%)";
 "Données ce mois : %@ sur %@" = "Data this month: %@ of %@";
@@ -838,6 +840,7 @@
 "Changement de serveur" = "Server switch";
 "%@ s en moyenne" = "%@ s on average";
 "Serveur le moins stable" = "Least stable server";
+"%@ (1 coupure)" = "%@ (1 drop)";
 "%@ (%lld coupures)" = "%1$@ (%2$lld drops)";
 "Coupures par jour, 30 derniers jours" = "Drops per day, last 30 days";
 "%lld coupures" = "%lld drops";

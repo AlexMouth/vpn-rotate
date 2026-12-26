@@ -9,7 +9,7 @@ func dataSize(_ bytes: Int64) -> String {
 
 func duration(_ seconds: Double) -> String {
     let minutes = Int(seconds) / 60
-    if minutes >= 1440 { return "\(minutes / 1440) j \(minutes / 60 % 24) h" }
+    if minutes >= 1440 { return String(localized: "\(minutes / 1440) j \(minutes / 60 % 24) h") }
     if minutes >= 60 { return "\(minutes / 60) h \(String(format: "%02d", minutes % 60)) min" }
     if minutes >= 1 { return "\(minutes) min" }
     return seconds > 0 ? "< 1 min" : "0 min"
@@ -187,8 +187,8 @@ private struct Scale {
     let top: Double
 
     init(data largest: Double) {
-        if largest >= 1e9 { divisor = 1e9; unit = "Go" }
-        else if largest >= 1e6 { divisor = 1e6; unit = "Mo" }
+        if largest >= 1e9 { divisor = 1e9; unit = String(localized: "Go") }
+        else if largest >= 1e6 { divisor = 1e6; unit = String(localized: "Mo") }
         else { divisor = 1e3; unit = "ko" }
         top = largest > 0 ? largest / divisor * 1.12 : 1
     }
@@ -340,7 +340,7 @@ struct StatsPage: View {
             .labelsHidden()
             .fixedSize()
             Spacer(minLength: 8)
-            Text(range(report)).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1)
+            Text(range(report)).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             ControlGroup {
                 Button { offset.value += 1; selection.value = nil } label: { Image(systemName: "chevron.left") }
                     .disabled(!canGoBack)
@@ -364,7 +364,10 @@ struct StatsPage: View {
         let format: Date.FormatStyle
         switch period.value {
         case .hour: format = style.day().month(.abbreviated).hour()
-        case .day, .week: format = style.day().month(.abbreviated).year()
+        case .day, .week:
+            // L'année seulement quand elle aide : la place est comptée
+            let years = [first, last, .now].map { statsCalendar.component(.year, from: $0) }
+            format = Set(years).count == 1 ? style.day().month(.abbreviated) : style.day().month(.abbreviated).year()
         case .month: format = style.month(.abbreviated).year()
         case .year: format = style.year()
         }

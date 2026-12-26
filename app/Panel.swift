@@ -229,6 +229,21 @@ struct ControlPanel: View {
         .help(paused ? "Terminer la pause et relancer le VPN (⌘R)"
               : model.singleRunning ? "Couper puis relancer la connexion à ce serveur (⌘R)"
               : "Changer de serveur maintenant (⌘R)")
+        // Trois menus côte à côte : sans leur flèche quand la place manque, plutôt que coupés
+        ViewThatFits(in: .horizontal) {
+            runningMenus
+            runningMenus.menuIndicator(.hidden)
+        }
+        .labelStyle(.titleOnly)
+        .controlSize(.regular)
+        Button(role: .destructive) { model.stop() } label: {
+            Label("Arrêter", systemImage: "stop.fill").frame(maxWidth: .infinity)
+        }
+        .glassButton()
+        .help("Couper le VPN")
+    }
+
+    private var runningMenus: some View {
         HStack(spacing: 8) {
             if model.library.single {
                 singleMenu
@@ -253,11 +268,6 @@ struct ControlPanel: View {
                 .help(model.canPause || model.busy ? "Couper le VPN un moment ; il reprend tout seul"
                       : "Appliquez d'abord la mise à jour pour pouvoir mettre le VPN en pause")
         }
-        Button(role: .destructive) { model.stop() } label: {
-            Label("Arrêter", systemImage: "stop.fill").frame(maxWidth: .infinity)
-        }
-        .glassButton()
-        .help("Couper le VPN")
     }
 
     /// Serveur unique : s'y connecte tout de suite si le VPN tourne, sinon le choisit seulement
@@ -419,6 +429,6 @@ private struct SessionFacts: View {
             Spacer(minLength: 6)
             value().monospacedDigit().fontWeight(.medium)
         }
-        .lineLimit(1)
+        .lineLimit(1).minimumScaleFactor(0.8)
     }
 }

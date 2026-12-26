@@ -21,7 +21,7 @@ struct ScheduleCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if on {
                 Divider()
                 HStack(spacing: 8) {
@@ -94,7 +94,7 @@ struct WiFiCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             .onChange(of: on) { model.lastSSID = nil }
             if on {
                 if !location.allowed && WiFi.currentName() == nil {
@@ -125,7 +125,7 @@ struct WiFiCard: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.setting)
                 .onChange(of: startElsewhere) { model.lastSSID = nil }
                 Divider()
                 Text("Réseaux de confiance (VPN arrêté)").font(.subheadline.weight(.semibold))

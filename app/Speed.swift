@@ -256,7 +256,7 @@ struct SpeedCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             Toggle(isOn: $preferFast) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Revenir plus souvent sur les serveurs rapides")
@@ -267,7 +267,7 @@ struct SpeedCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             Toggle(isOn: $weekly) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remesurer les serveurs chaque semaine")
@@ -276,7 +276,7 @@ struct SpeedCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
             if !model.smartLog.isEmpty {
                 Divider()
                 HStack {

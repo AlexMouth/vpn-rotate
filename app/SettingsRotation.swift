@@ -80,7 +80,7 @@ extension SettingsPage {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.setting)
             }
         }
     }
@@ -121,7 +121,7 @@ extension SettingsPage {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.setting)
         }
     }
 }

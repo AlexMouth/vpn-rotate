@@ -6,10 +6,12 @@ mkdir -p "$OUT"
 ./scripts.sh > "$OUT/scripts.txt" 2>&1 & A=$!
 ./app.sh "$@" > "$OUT/app.txt" 2>&1 & B=$!
 python3 -I translations.py > "$OUT/translations.txt" 2>&1 & C=$!
+./screens.sh > "$OUT/screens.txt" 2>&1 & D=$!
 status=0
 wait $A || status=1
 wait $B || status=1
 wait $C || status=1
-for name in scripts app translations; do echo "== $name"; cat "$OUT/$name.txt"; done
+wait $D || status=1
+for name in scripts app translations screens; do echo "== $name"; cat "$OUT/$name.txt"; done
 if [ $status = 0 ]; then echo "Tous les tests passent."; else echo "DES TESTS ÉCHOUENT."; fi
 exit $status
