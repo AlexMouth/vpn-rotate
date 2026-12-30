@@ -84,6 +84,8 @@ final class Model: ObservableObject {
     @Published var measuring = false
     var measurement: PingCancel?
     @Published var busy = false
+    /// Action en cours (premier mot envoyé à control.sh), pour la nommer à l'écran
+    @Published var action: String?
     @Published var message: String?
     /// Notifications refusées dans les Réglages Système
     @Published var notificationsDenied = false

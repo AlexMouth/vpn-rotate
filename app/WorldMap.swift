@@ -199,16 +199,47 @@ private final class CountryShapes {
         paths[code] = path
         return path
     }
+
+    private var outlines: [String: Path] = [:]
+
+    func has(_ code: String) -> Bool { offsets[code] != nil }
+
+    /// Le pays sans ses terres lointaines : plus grand contour, et ceux qui sont autour
+    func outline(_ code: String) -> Path? {
+        if let known = outlines[code] { return known }
+        guard let offset = offsets[code] else { return nil }
+        var rings: [(path: Path, box: CGRect)] = []
+        forEachRing(at: offset) { rings.append(($0, $0.boundingRect)) }
+        guard let main = rings.max(by: { $0.box.width * $0.box.height < $1.box.width * $1.box.height })?.box else { return nil }
+        let near = main.insetBy(dx: -main.width * 0.25, dy: -main.height * 0.25)
+        var path = Path()
+        for ring in rings where near.contains(CGPoint(x: ring.box.midX, y: ring.box.midY)) { path.addPath(ring.path) }
+        outlines[code] = path
+        return path
+    }
 }
 
-private let ocean = Color(red: 0.06, green: 0.07, blue: 0.11)
-private let landColor = Color(red: 0.16, green: 0.17, blue: 0.23)
-private let borderColor = Color(red: 0.27, green: 0.29, blue: 0.37)
+/// Contour d'un pays, agrandi à la taille demandée
+struct CountrySilhouette: Shape {
+    let code: String
+
+    static func exists(_ code: String) -> Bool { CountryShapes.shared.has(code) }
+
+    func path(in rect: CGRect) -> Path {
+        guard let outline = CountryShapes.shared.outline(code) else { return Path() }
+        let box = outline.boundingRect
+        guard box.width > 0, box.height > 0 else { return Path() }
+        let scale = min(rect.width / box.width, rect.height / box.height)
+        return outline.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY)
+            .scaledBy(x: scale, y: scale).translatedBy(x: -box.midX, y: -box.midY))
+    }
+}
+
 /// Pays où le VPN est passé : plus foncé, plus de temps
-let heatColor = Color(red: 0.62, green: 0.5, blue: 1.0)
+let heatColor = tone(0x7D8DB5, 0x8493BD)
 
 /// Teinte d'un pays selon son temps (0 à 1) : même le moins utilisé se distingue du reste
-func heatOpacity(_ value: Double) -> Double { 0.38 + 0.5 * value }
+func heatOpacity(_ value: Double) -> Double { 0.18 + 0.34 * value }
 
 /// Temps passé, court : « 45 min », « 3.5 h », « 12 h »
 func timeSpentText(_ seconds: Double) -> String {
@@ -356,6 +387,8 @@ struct WorldMap<Overlay: View>: View {
     let highlight: String?
     /// Pays survolé dans la liste des serveurs, surligné à part
     let preview: String?
+    /// Pays trouvés par les filtres des serveurs
+    let lit: Set<String>
     let lines: [MapLine]
     /// Pays teintés selon le temps passé, de 0 à 1
     let heat: [String: Double]
@@ -367,12 +400,13 @@ struct WorldMap<Overlay: View>: View {
     /// Pays teinté sous la souris, et où est la souris
     @StateObject private var hovered = Box<HoveredCountry?>(nil)
 
-    init(controller: WorldMapController, highlight: String?, preview: String? = nil, lines: [MapLine],
+    init(controller: WorldMapController, highlight: String?, preview: String? = nil, lit: Set<String> = [], lines: [MapLine],
          heat: [String: Double] = [:], heatTime: [String: Double] = [:], recenter: (() -> Void)? = nil, @ViewBuilder overlay: @escaping (MapProjection) -> Overlay) {
         self.controller = controller
         camera = controller.camera
         self.highlight = highlight
         self.preview = preview
+        self.lit = lit
         self.lines = lines
         self.heat = heat
         self.heatTime = heatTime
@@ -385,7 +419,7 @@ struct WorldMap<Overlay: View>: View {
             let free = controller.free
             ZStack(alignment: .topLeading) {
                 WorldCanvas(camera: camera.value, center: CGPoint(x: free.midX, y: free.midY),
-                            highlight: highlight, preview: preview, lines: lines, heat: heat,
+                            highlight: highlight, preview: preview, lit: lit, lines: lines, heat: heat,
                             hoveredHeat: hovered.value?.code, overlay: overlay)
                 if let hovered = hovered.value, let seconds = heatTime[hovered.code] {
                     countryTip(hovered.code, seconds)
@@ -516,6 +550,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     let center: CGPoint
     let highlight: String?
     let preview: String?
+    let lit: Set<String>
     let lines: [MapLine]
     let heat: [String: Double]
     let hoveredHeat: String?
@@ -529,7 +564,7 @@ private struct WorldCanvas<Overlay: View>: View, Animatable {
     var body: some View {
         ZStack {
             // Redessiné seulement quand la carte change, pas à chaque mise à jour de l'accueil
-            MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lines: lines,
+            MapLayer(camera: camera, center: center, highlight: highlight, preview: preview, lit: lit, lines: lines,
                      heat: heat, hoveredHeat: hoveredHeat).equatable()
             overlay(MapProjection(camera: camera, center: center))
         }
@@ -541,19 +576,28 @@ private struct MapLayer: View, Equatable {
     let center: CGPoint
     let highlight: String?
     let preview: String?
+    let lit: Set<String>
     let lines: [MapLine]
     let heat: [String: Double]
     let hoveredHeat: String?
+    /// Lue pour redessiner la carte quand le Mac passe du clair au sombre
+    @Environment(\.colorScheme) private var scheme
+
+    nonisolated static func == (a: MapLayer, b: MapLayer) -> Bool {
+        a.camera == b.camera && a.center == b.center && a.highlight == b.highlight && a.preview == b.preview
+            && a.lit == b.lit && a.lines == b.lines && a.heat == b.heat && a.hoveredHeat == b.hoveredHeat
+    }
 
     var body: some View {
-        let camera = camera, center = center
+        let camera = camera, center = center, dark = scheme == .dark
+        let found = lit.compactMap(CountryShapes.shared.path)
         let shapes = CountryShapes.shared
         let heated = heat.compactMap { code, value in shapes.path(code).map { ($0, value, code == hoveredHeat) } }
         let highlighted = highlight.flatMap(shapes.path)
         let previewed = preview == highlight ? nil : preview.flatMap(shapes.path)
         let traced = lines.map { ($0, $0.path) }
         Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(ocean))
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.sea))
             let s = camera.scale
             let west = camera.x - center.x / s, east = camera.x + (size.width - center.x) / s
             let top = camera.y - center.y / s, bottom = camera.y + (size.height - center.y) / s
@@ -569,18 +613,22 @@ private struct MapLayer: View, Equatable {
                 // Partie de cette copie du monde qui est à l'écran
                 let visible = CGRect(x: west - Double(copy), y: top, width: east - west, height: bottom - top)
                 for tile in shapes.tiles where tile.box.intersects(visible) {
-                    c.fill(tile.path, with: .color(landColor))
-                    c.stroke(tile.path, with: .color(borderColor), lineWidth: 0.6 / s)
+                    c.fill(tile.path, with: .color(Theme.land))
+                    c.stroke(tile.path, with: .color(Theme.border), lineWidth: 0.6 / s)
                 }
                 for (path, value, hovered) in heated where path.boundingRect.intersects(visible) {
                     c.fill(path, with: .color(heatColor.opacity(hovered ? 0.95 : heatOpacity(value))))
                     // Contour net : la frontière avec les pays non visités se voit même en clair
-                    c.stroke(path, with: .color(hovered ? .white : heatColor.opacity(0.9)),
+                    c.stroke(path, with: .color(hovered ? Theme.text : heatColor.opacity(0.9)),
                              lineWidth: (hovered ? 1.5 : 1) / s)
                 }
+                for path in found where path.boundingRect.intersects(visible) {
+                    c.fill(path, with: .color(Theme.lit))
+                    c.stroke(path, with: .color(Theme.border), lineWidth: 0.6 / s)
+                }
                 if let highlighted, highlighted.boundingRect.intersects(visible) {
-                    c.fill(highlighted, with: .color(VPNState.connected.color.opacity(0.4)))
-                    c.stroke(highlighted, with: .color(VPNState.connected.color.opacity(0.95)), lineWidth: 1.5 / s)
+                    c.fill(highlighted, with: .color(Theme.connectedMap))
+                    c.stroke(highlighted, with: .color(dark ? Theme.connectedLine : Theme.connected), lineWidth: 1.5 / s)
                 }
                 if let previewed, previewed.boundingRect.intersects(visible) {
                     c.fill(previewed, with: .color(Color.accentColor.opacity(0.35)))

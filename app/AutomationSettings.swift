@@ -249,15 +249,12 @@ struct LeakItemsList: View {
 
 /// Bouclier sur la carte : l'état des fuites d'un coup d'œil, vérifié en un clic
 struct LeakBadge: View {
+    /// Seul sur la ligne : il dit aussi le résultat, pas seulement l'heure
+    var alone = false
     @EnvironmentObject var model: Model
     @StateObject private var open = Box(false)
 
-    /// Le dernier résultat ne vaut que pour le serveur actuel
-    private var report: LeakReport? {
-        guard let report = model.leakReport else { return nil }
-        if let session = model.session, report.date < session { return nil }
-        return report
-    }
+    private var report: LeakReport? { model.freshLeakReport }
 
     var body: some View {
         Button {
@@ -273,8 +270,7 @@ struct LeakBadge: View {
             label.font(.callout.weight(.medium))
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .glassPanel(RoundedRectangle(cornerRadius: 10, style: .continuous), interactive: true)
+        .fixedSize()
         .help(report == nil ? "Vérifier que votre adresse et vos serveurs DNS ne sortent pas hors du VPN"
               : "Voir le détail de la dernière vérification")
         .popover(isPresented: $open.value, arrowEdge: .top) { details }
@@ -288,7 +284,15 @@ struct LeakBadge: View {
             }
         } else if let report {
             if report.problems == 0 {
-                Label("Protégé", systemImage: "checkmark.shield.fill").foregroundStyle(.green)
+                let time = report.date.formatted(date: .omitted, time: .shortened)
+                if alone {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.connectedLine)
+                        Text("Aucune fuite à \(time)")
+                    }
+                } else {
+                    Text("vérifié à \(time)").foregroundStyle(Theme.dim)
+                }
             } else {
                 Label(report.problems == 1 ? "1 problème" : "\(report.problems) problèmes",
                       systemImage: "exclamationmark.shield.fill").foregroundStyle(.orange)

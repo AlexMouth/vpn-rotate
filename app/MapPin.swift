@@ -11,62 +11,54 @@ extension CLLocationCoordinate2D {
     }
 }
 
-/// Repère de la position actuelle, avec une onde quand le VPN protège
+/// Repère de la position actuelle : un point, son halo, et le nom du lieu à côté
 struct MapPin: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let state: VPNState
+    let look: StateLook
     let locating: Bool
     let title: String
     let detail: String
 
-    private var color: Color { locating ? .gray : state.color }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            VStack(spacing: 1) {
-                Text(title).font(.callout.weight(.semibold))
-                Text(detail).font(.caption2).foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .shadow(color: .black.opacity(0.2), radius: 5, y: 2)
-            VStack(spacing: -3) {
-                Image(systemName: locating ? "ellipsis" : state.symbol)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 42, height: 42)
-                    .background(color.gradient, in: Circle())
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 3))
-                    .background { halo }
-                    .zIndex(1)
-                PinTip().fill(.white).frame(width: 14, height: 10)
-            }
-            .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(detail), \(state.title)")
+    private var color: Color {
+        if locating { return Theme.dim }
+        return look == .connected ? Theme.connectedMap : look.fill
     }
 
-    @ViewBuilder private var halo: some View {
-        Circle().fill(color.opacity(0.25)).scaleEffect(1.5)
-        if state == .connected && !locating && !reduceMotion {
-            // Rejouée à chaque nouveau serveur
-            Pulse(color: color).id(title)
+    var body: some View {
+        ZStack {
+            if look == .connected, !locating, !reduceMotion {
+                // L'onde repart à chaque changement de serveur
+                Pulse(color: color).frame(width: 24, height: 24).id(title)
+            }
+            Circle().fill(color.opacity(0.35)).frame(width: 30, height: 30)
+            Circle().fill(color).frame(width: 13, height: 13)
+                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
         }
+        .frame(width: 30, height: 30)
+        .overlay(alignment: .leading) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
+            }
+            .fixedSize()
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.line))
+            .offset(x: 36)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(detail), \(look.title)")
     }
 }
 
-/// Trois ondes puis plus rien : une animation sans fin redessinerait la carte en permanence
+/// Trois ondes au changement de serveur, puis rien : la carte se repose
 private struct Pulse: View {
     let color: Color
     @StateObject private var expanded = Box(false)
 
     var body: some View {
         Circle().fill(color)
-            .scaleEffect(expanded.value ? 2.2 : 1)
+            .scaleEffect(expanded.value ? 3 : 1)
             .opacity(expanded.value ? 0 : 0.45)
             .onAppear {
                 withAnimation(.easeOut(duration: 2.2).repeatCount(3, autoreverses: false)) { expanded.value = true }
@@ -74,27 +66,13 @@ private struct Pulse: View {
     }
 }
 
-struct PinTip: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
 /// Point de départ de la liaison avec le serveur
 struct HomeDot: View {
     var body: some View {
-        Image(systemName: "house.fill")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 24, height: 24)
-            .background(Color.gray.gradient, in: Circle())
-            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
-            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+        Circle().fill(Theme.surface)
+            .overlay(Circle().strokeBorder(Theme.text, lineWidth: 3))
+            .frame(width: 14, height: 14)
+            .contentShape(Rectangle().inset(by: -6))
             .help("Votre position, relevée la dernière fois que le VPN était arrêté")
             .accessibilityLabel("Votre position")
     }

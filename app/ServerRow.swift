@@ -207,11 +207,5 @@ extension ServersView {
 
     private func speed(_ server: Server) -> String? { model.speeds[server.id].map { SpeedResult.text($0.mbps) } }
 
-    /// Identifiant installé du serveur, seulement si la rotation correspond à la liste affichée
-    private func activeID(_ server: Server) -> String? {
-        guard model.installed, !model.pending, !model.library.single,
-              let index = model.library.servers.filter(\.enabled).firstIndex(where: { $0.id == server.id })
-        else { return nil }
-        return String(format: "vpn%02d", index + 1)
-    }
+    private func activeID(_ server: Server) -> String? { model.rotationID(server) }
 }

@@ -63,11 +63,9 @@ enum VPNState {
 
     var color: Color {
         switch self {
-        case .connected: .green
-        case .waiting: .blue
-        case .paused: .purple
-        case .noTunnel: .red
-        case .off: .orange
+        case .connected: Theme.connectedMap
+        case .waiting: Theme.working
+        case .paused, .noTunnel, .off: Theme.exposed
         }
     }
 

@@ -76,6 +76,7 @@ enum Screens {
     static var failures = 0
     static let now = Date()
     static let minimum = CGSize(width: 900, height: 640)
+    static let large = CGSize(width: 1280, height: 820)
 
     static func check(_ name: String, _ result: Bool, _ detail: String = "") {
         print(result ? "  ok   \(name)" : "  ÉCHEC \(name) \(detail)")
@@ -101,6 +102,7 @@ enum Screens {
         quiet(model)
         fill(model)
         let updater = Updater()
+        let screens = mine()
         for screen in screens {
             fill(model)
             screen.prepare(model)
@@ -112,6 +114,16 @@ enum Screens {
         defaults.removePersistentDomain(forName: bundle)
         print(failures == 0 ? "\(screens.count) écrans contrôlés" : "\(failures) écran(s) à revoir")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    /// Les écrans demandés (débuts de noms), moins ceux que dessine l'autre moitié
+    static func mine() -> [Screen] {
+        let arguments = CommandLine.arguments
+        let part = arguments.count > 2 ? arguments[2].split(separator: "/").compactMap { Int($0) } : []
+        let names = arguments.count > 3 ? arguments[3].split(separator: ",").map(String.init) : []
+        let asked = names.isEmpty ? screens : screens.filter { screen in names.contains { screen.name.hasPrefix($0) } }
+        guard part.count == 2 else { return asked }
+        return asked.enumerated().filter { $0.offset % part[1] == part[0] - 1 }.map(\.element)
     }
 
     /// Le modèle ne relit rien et ne demande rien à Internet
@@ -181,27 +193,20 @@ enum Screens {
 
     // MARK: - Écrans
 
-    static func home(_ page: Page = .home, _ sheet: AnyView? = nil) -> AnyView {
-        let servers = page == .servers
-        let leading = servers ? PanelWidth.servers : PanelWidth.control
-        let preview = MapPreview()
-        return AnyView(ZStack(alignment: .topLeading) {
-            DashboardView(leading: leading, serversOpen: servers, preview: preview)
-            Group {
-                if servers {
-                    ServersView(preview: preview, add: {}, close: {})
-                        .frame(width: PanelWidth.servers - PanelWidth.margin)
-                        .frame(maxHeight: .infinity)
-                        .panelClip().panelGlass()
-                } else {
-                    ControlPanel(page: .constant(.home))
-                }
-            }
-            .padding(.trailing, PanelWidth.margin)
-            Banners()
-                .padding(.top, 14).padding(.leading, leading + 14).padding(.trailing, 64)
-                .frame(maxWidth: .infinity, alignment: .top)
-            if let sheet { FloatingSheet(title: page.label, close: {}) { sheet } }
+    /// La fenêtre entière, comme dans l'application
+    static func home(_ page: Page = .home) -> AnyView {
+        let navigation = Navigation()
+        navigation.page = page
+        return AnyView(AppContent(navigation: navigation, preview: MapPreview(), add: {}))
+    }
+
+    static let panel = CGSize(width: 340, height: 560)
+
+    /// Le panneau de la barre des menus, en haut d'une image un peu plus haute que lui
+    static func menu(_ model: Model) -> AnyView {
+        AnyView(VStack(spacing: 0) {
+            MenuBarPanel(model: model, updater: Updater(), navigation: Navigation())
+            Spacer(minLength: 0)
         })
     }
 
@@ -210,27 +215,44 @@ enum Screens {
     }
 
     static var screens: [Screen] {
+        let connected = ["VPN connecté", "Changer de serveur", "Pause", "Arrêter le VPN", "Tourner", "Serveurs", "Réglages"]
+        let stopped = ["Connecter le VPN", "Tourner"]
         var list = [
-            Screen(name: "carte", texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter", "Statistiques", "Réglages"]) { _ in home() },
-            Screen(name: "carte-petite", size: minimum, texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter", "Journal"]) { _ in home() },
-            Screen(name: "carte-sombre", dark: true, texts: ["Serveur suivant", "Aller sur", "Garder", "Pause", "Arrêter"]) { _ in home() },
+            Screen(name: "carte", texts: connected) { _ in home() },
+            Screen(name: "carte-petite", size: minimum, texts: connected) { _ in home() },
+            Screen(name: "carte-sombre", dark: true, texts: connected) { _ in home() },
+            Screen(name: "fuite", prepare: leak) { _ in home() },
+            Screen(name: "localisation", prepare: searching) { _ in home() },
             Screen(name: "circuit", prepare: { _ in UserDefaults.standard.set(true, forKey: "showCircuit") }) { _ in home() },
-            Screen(name: "arret", texts: ["Statistiques"], prepare: stop) { _ in home() },
-            Screen(name: "pause", texts: ["Reprendre", "Arrêter"], prepare: pause) { _ in home() },
+            Screen(name: "arret", texts: stopped, prepare: stop) { _ in home() },
+            Screen(name: "arret-petite", size: minimum, texts: stopped, prepare: stop) { _ in home() },
+            Screen(name: "arret-sombre", dark: true, texts: stopped, prepare: stop) { _ in home() },
+            Screen(name: "connexion", texts: ["Connexion…"], prepare: connecting) { _ in home() },
+            Screen(name: "connexion-sombre", size: minimum, dark: true, texts: ["Connexion…"], prepare: connecting) { _ in home() },
+            Screen(name: "attente", texts: ["Changer de serveur", "Arrêter le VPN"], prepare: waiting) { _ in home() },
+            Screen(name: "attente-sombre", size: minimum, dark: true, texts: ["Arrêter le VPN"], prepare: waiting) { _ in home() },
+            Screen(name: "pause", texts: ["Reprendre", "Arrêter le VPN"], prepare: pause) { _ in home() },
+            Screen(name: "pause-sombre", size: minimum, dark: true, texts: ["Reprendre", "Arrêter le VPN"], prepare: pause) { _ in home() },
             Screen(name: "vide", size: minimum, prepare: empty) { _ in home() },
             Screen(name: "bandeaux", size: minimum, prepare: banners) { _ in home() },
-            Screen(name: "serveurs", texts: ["Se connecter", "Connecté", "Rester sur ce serveur"]) { _ in home(.servers) },
-            Screen(name: "serveurs-petite", size: minimum, texts: ["Se connecter", "Connecté", "Rester sur ce serveur"]) { _ in home(.servers) },
+            Screen(name: "menu", size: panel, texts: ["VPN connecté", "Changer de serveur", "Arrêter", "Favoris", "Tous les serveurs", "Ouvrir l'app"]) { menu($0) },
+            Screen(name: "menu-sombre", size: panel, dark: true, texts: ["Tous les serveurs"]) { menu($0) },
+            Screen(name: "menu-arret", size: panel, texts: ["Connecter le VPN", "Favoris"], prepare: stop) { menu($0) },
+            Screen(name: "menu-connexion", size: panel, texts: ["Connexion…"], prepare: connecting) { menu($0) },
+            Screen(name: "menu-pause", size: panel, dark: true, texts: ["Reprendre", "Arrêter"], prepare: pause) { menu($0) },
+            Screen(name: "serveurs", size: large, texts: ["Se connecter", "Connecté"]) { _ in home(.servers) },
+            Screen(name: "serveurs-sombre", size: large, dark: true, texts: ["Se connecter", "Connecté"]) { _ in home(.servers) },
+            Screen(name: "serveurs-petite", size: minimum, texts: ["Se connecter", "Connecté"]) { _ in home(.servers) },
+            Screen(name: "serveurs-arret", size: large, texts: ["Connecter"], prepare: stop) { _ in home(.servers) },
             Screen(name: "listes", size: CGSize(width: 520, height: 520)) { _ in AnyView(ServerListsSheet()) },
             Screen(name: "bienvenue", size: CGSize(width: 620, height: 620), prepare: empty) { _ in AnyView(WelcomeView(close: {})) },
-            Screen(name: "statistiques", size: CGSize(width: 900, height: 3700)) { _ in home(.stats, AnyView(StatsPage())) },
-            Screen(name: "statistiques-sombre", size: CGSize(width: 900, height: 3700), dark: true) { _ in home(.stats, AnyView(StatsPage())) },
-            Screen(name: "journal", size: minimum) { _ in home(.log, AnyView(LogPage())) },
+            Screen(name: "activite", size: large) { _ in home(.activity) },
+            Screen(name: "activite-petite", size: minimum) { _ in home(.activity) },
+            Screen(name: "activite-longue", size: CGSize(width: 1280, height: 3700)) { _ in home(.activity) },
+            Screen(name: "activite-sombre", size: CGSize(width: 1280, height: 3700), dark: true) { _ in home(.activity) },
         ]
         for tab in SettingsTab.allCases {
-            list.append(Screen(name: "reglages-\(tab)", size: CGSize(width: 900, height: 2000), prepare: settings(tab)) { _ in
-                home(.settings, AnyView(SettingsPage()))
-            })
+            list.append(Screen(name: "reglages-\(tab)", size: CGSize(width: 1000, height: 2000), prepare: settings(tab)) { _ in home(.settings) })
         }
         return list
     }
@@ -240,8 +262,33 @@ enum Screens {
     static let names = ["CH-DE-9", "FR#12", "NL-FREE#4", "US-NY#231", "JP#7", "SE-AU#2", "BR#18", "IS#3"]
     static let servers: [Server] = names.enumerated().map { index, name in
         Server(id: UUID(uuidString: "00000000-0000-0000-0000-00000000000\(index + 1)")!, name: name,
-               enabled: index != 6, favorite: index < 2, provider: index < 6 ? "Exemple VPN" : "",
+               enabled: index != 6, favorite: index < 4, provider: index < 6 ? "Exemple VPN" : "",
                kinds: index == 0 || index == 5 ? [.secureCore] : index == 1 ? [.p2p] : index == 2 ? [.free] : [])
+    }
+
+    static func connecting(_ model: Model) {
+        stop(model)
+        model.busy = true
+        model.action = "apply"
+    }
+
+    /// Une fuite trouvée à l'instant, et une adresse pas encore connue
+    static func leak(_ model: Model) {
+        model.leakReport = LeakReport(date: now.addingTimeInterval(-60), items: [
+            LeakItem(title: String(localized: "Adresse publique"), detail: String(localized: "Adresse IP indisponible"), ok: nil),
+            LeakItem(title: String(localized: "Serveurs DNS"), detail: "192.168.1.1", ok: false),
+        ])
+    }
+
+    static func searching(_ model: Model) {
+        stop(model)
+        model.ip = nil
+        model.ipChange = nil
+    }
+
+    static func waiting(_ model: Model) {
+        model.currentID = nil
+        model.waiting = WaitingTunnel(id: "vpn02", interface: "utun7", since: now.addingTimeInterval(-40))
     }
 
     static func stop(_ model: Model) {
@@ -250,10 +297,18 @@ enum Screens {
         model.interface = nil
         model.lastChange = nil
         model.applied = nil
+        athome(model)
         model.live.record(nil, oldest: 0, connection: nil)
     }
 
+    /// Sans VPN, l'adresse relevée est celle de la maison
+    static func athome(_ model: Model) {
+        model.ip = IPInfo(ip: "198.51.100.7", city: "Lyon", country: "FR", org: "AS64501 Exemple Télécom", loc: "45.76,4.84")
+        model.ipChange = nil
+    }
+
     static func pause(_ model: Model) {
+        athome(model)
         model.currentID = nil
         model.interface = nil
         model.lastChange = nil
@@ -274,6 +329,9 @@ enum Screens {
     }
 
     static func fill(_ model: Model) {
+        model.busy = false
+        model.action = nil
+        model.waiting = nil
         UserDefaults.standard.set(false, forKey: "showCircuit")
         let started = now.addingTimeInterval(-1100)
         var library = Library()
@@ -331,8 +389,9 @@ enum Screens {
                           SmartEvent(date: now.addingTimeInterval(-9000), kind: .wake, text: "FR#12")]
         model.leakReport = LeakReport(date: now, items: [
             LeakItem(title: String(localized: "Tunnel VPN"), detail: "utun9", ok: true),
-            LeakItem(title: String(localized: "Adresse publique"), detail: "203.0.113.24 · AS64500 Exemple Hosting", ok: nil),
-            LeakItem(title: String(localized: "Serveurs DNS"), detail: "192.0.2.53", ok: false),
+            LeakItem(title: String(localized: "Adresse publique"), detail: "203.0.113.24 · AS64500 Exemple Hosting", ok: true),
+            LeakItem(title: String(localized: "Serveurs DNS"), detail: "192.0.2.53", ok: true),
+            LeakItem(title: String(localized: "Blocage hors VPN"), detail: String(localized: "Vérifié dans le pare-feu du Mac : rien ne sort si le tunnel tombe."), ok: true),
         ])
         let second = 1_000_000.0 / 8
         for index in 0..<90 {

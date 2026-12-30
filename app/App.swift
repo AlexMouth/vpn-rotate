@@ -2,19 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Page: String, CaseIterable, Identifiable {
-    case home = "Carte", servers = "Serveurs", stats = "Statistiques", settings = "Réglages", log = "Journal"
+    case home = "Carte", servers = "Serveurs", activity = "Activité", settings = "Réglages"
     var id: Self { self }
     /// Nom affiché, traduit
     var label: String { String(localized: String.LocalizationValue(rawValue)) }
-    var symbol: String {
-        switch self {
-        case .home: "map"
-        case .servers: "server.rack"
-        case .stats: "chart.bar.fill"
-        case .settings: "gearshape"
-        case .log: "list.bullet.rectangle"
-        }
-    }
 }
 
 struct Banner<Trailing: View>: View {
@@ -90,37 +81,18 @@ struct Banners: View {
 struct RootView: View {
     @ObservedObject var model: Model
     @AppStorage(MenuBarSetting.key) var menuBar = true
-    @StateObject private var page = Box(Page.home)
+    @ObservedObject var navigation: Navigation
     @StateObject private var importing = Box(false)
     @StateObject private var dropping = Box(false)
     @StateObject private var welcome = Box(false)
     @StateObject private var preview = MapPreview()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var serversOpen: Bool { page.value == .servers }
-    /// Place prise à gauche par le panneau ouvert
-    private var leading: CGFloat { serversOpen ? PanelWidth.servers : PanelWidth.control }
+    private var serversOpen: Bool { navigation.page == .servers }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            DashboardView(leading: leading, serversOpen: serversOpen, preview: preview)
-            panel
-                // Collé à la fenêtre à gauche, en haut et en bas ; l'écart reste côté carte
-                .padding(.trailing, PanelWidth.margin)
-                // Le panneau monte sous les boutons de la fenêtre ; la carte, elle,
-                // garde les marges pour cadrer dans la zone libre
-                .ignoresSafeArea()
-                .zIndex(1)
-            Banners()
-                .padding(.top, 14)
-                .padding(.leading, leading + 14).padding(.trailing, 64)
-                .frame(maxWidth: .infinity, alignment: .top)
-                .zIndex(2)
-            if let sheet = sheetTitle {
-                FloatingSheet(title: sheet, close: { page.value = .home }) { content }
-                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                    .zIndex(3)
-            }
+            AppContent(navigation: navigation, preview: preview, add: { importing.value = true })
             if dropping.value {
                 DropHint().ignoresSafeArea().transition(.opacity).zIndex(4)
             }
@@ -131,10 +103,10 @@ struct RootView: View {
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty else { return false }
             model.addFiles(files)
-            page.value = .servers
+            navigation.page = .servers
             return true
         } isTargeted: { dropping.value = $0 }
-        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.3), value: page.value)
+        .animation(reduceMotion ? .easeInOut(duration: 0.15) : .easeOut(duration: 0.2), value: navigation.page)
         .environmentObject(model)
         .frame(minWidth: 900, minHeight: 640)
         .background { shortcuts }
@@ -156,45 +128,15 @@ struct RootView: View {
         .onDisappear { if menuBar { NSApp.setActivationPolicy(.accessory) } }
     }
 
-    /// Panneau de contrôle, ou la liste des serveurs qui prend sa place
-    @ViewBuilder private var panel: some View {
-        if serversOpen {
-            ServersView(preview: preview, add: { importing.value = true }, close: { page.value = .home })
-                .frame(width: PanelWidth.servers - PanelWidth.margin)
-                .frame(maxHeight: .infinity)
-                .panelClip()
-                .panelGlass()
-                .transition(.move(edge: .leading).combined(with: .opacity))
-        } else {
-            ControlPanel(page: $page.value)
-                .transition(.move(edge: .leading).combined(with: .opacity))
-        }
-    }
-
-    private var sheetTitle: String? {
-        switch page.value {
-        case .stats, .settings, .log: page.value.label
-        case .home, .servers: nil
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch page.value {
-        case .stats: StatsPage()
-        case .settings: SettingsPage()
-        case .log: LogPage()
-        case .home, .servers: EmptyView()
-        }
-    }
-
-    /// Raccourcis clavier : ⌘1 à ⌘5 pour les pages, ⌘O pour ajouter des fichiers
+    /// Raccourcis clavier : ⌘1 à ⌘4 pour les pages, ⌘K pour chercher un pays, ⌘O pour ajouter des fichiers
     private var shortcuts: some View {
         Group {
             ForEach(Array(Page.allCases.enumerated()), id: \.element) { index, item in
-                Button(item.label) { page.value = item }
+                Button(item.label) { navigation.page = item }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
             Button("Ajouter") { importing.value = true }.keyboardShortcut("o")
+            Button("Aller dans un pays") { navigation.searchCountry() }.keyboardShortcut("k")
         }
         .opacity(0)
         .accessibilityHidden(true)
@@ -211,7 +153,7 @@ struct RotationApp: App {
     @AppStorage(MenuBarSetting.key) var menuBar = true
 
     var body: some Scene {
-        Window("VPN Rotate", id: "main") { RootView(model: model).environmentObject(updater) }
+        Window("VPN Rotate", id: "main") { RootView(model: model, navigation: models.navigation).environmentObject(updater) }
             // Pas de barre de titre : la carte occupe toute la fenêtre
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentMinSize)
@@ -221,10 +163,10 @@ struct RotationApp: App {
                 CommandGroup(after: .appInfo) { UpdateCommand(updater: updater) }
             }
         MenuBarExtra(isInserted: $menuBar) {
-            MenuBarMenu(model: model, updater: updater)
+            MenuBarPanel(model: model, updater: updater, navigation: models.navigation)
         } label: {
             MenuBarLabel(state: models.menuState, countdown: models.countdown)
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
     }
 }

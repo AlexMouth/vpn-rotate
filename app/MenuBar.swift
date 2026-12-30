@@ -63,6 +63,8 @@ struct MenuBarLabel: View {
 @MainActor
 final class Models: ObservableObject {
     let model = Model()
+    /// Partagée avec la fenêtre : « Tous les serveurs » l'ouvre sur la bonne page
+    let navigation = Navigation()
     let menuState: Box<VPNState>
     /// Texte du compte à rebours de la barre des menus, nil s'il n'y a rien à compter
     let countdown = Box<String?>(nil)
@@ -108,40 +110,139 @@ final class Models: ObservableObject {
     }
 }
 
-/// Menu natif : état, changement de serveur, arrêt et ouverture de la fenêtre
-struct MenuBarMenu: View {
+/// Panneau de la barre des menus : état, action principale, favoris, et toutes les autres actions dans « … »
+struct MenuBarPanel: View {
     @ObservedObject var model: Model
     @ObservedObject var updater: Updater
+    @ObservedObject var navigation: Navigation
     @Environment(\.openWindow) private var openWindow
 
+    private var look: StateLook { model.look }
+
     var body: some View {
-        if let release = updater.available {
-            Button("Installer la mise à jour \(release.version) et relancer") {
-                Task { await updater.install(release) }
+        VStack(spacing: 0) {
+            if let release = updater.available {
+                Button { Task { await updater.install(release) } } label: {
+                    Label("Installer la mise à jour \(release.version) et relancer", systemImage: "arrow.down.circle.fill")
+                }
+                .buttonStyle(SoftStyle(prominent: true, wide: true))
+                .padding(12)
             }
+            head
+            favorites
             Divider()
+            footer
         }
+        .frame(width: 340)
+        .foregroundStyle(Theme.text)
+        .background(Theme.surface)
+    }
 
-        Text(headline)
-        if let ip = model.ip {
-            Text("IP \(ip.ip)" + ([ip.city, ip.country].compactMap { $0 }.isEmpty ? ""
-                : " · " + [ip.city, ip.country].compactMap { $0 }.joined(separator: ", "))
-                + (model.sameIP ? String(localized: " · inchangée") : ""))
+    // MARK: État
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ShieldMark(look: look, height: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(look.title).font(.system(size: 26, weight: .bold)).tracking(-0.6)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(model.shortPlace).font(.system(size: 14))
+                }
+            }
+            .accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(facts, id: \.self) { Text(verbatim: $0) }
+            }
+            .font(.system(size: 13))
+            .fixedSize(horizontal: false, vertical: true)
+            actions
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(look.ink)
+        .background(look.fill)
+        .animation(.easeOut(duration: 0.25), value: look)
+    }
+
+    /// Serveur, adresse et prochain changement : seulement ce qui est connu
+    private var facts: [String] {
+        var lines: [String] = []
+        if !look.working {
+            let name = model.state == .connected ? model.currentName : model.state == .waiting ? model.tunnelName : nil
+            let ip = model.located ? model.ip?.ip : nil
+            let line = [name, ip].compactMap { $0 }.joined(separator: " · ")
+            if !line.isEmpty { lines.append(line + (ip != nil && model.sameIP ? String(localized: " · inchangée") : "")) }
+            if model.state == .paused {
+                if let text = model.resumeText { lines.append(text) }
+            } else if let reason = model.holdReason {
+                lines.append(String(localized: "Changement reporté : \(reason.text)"))
+            } else if model.currentID != nil, !model.singleRunning, model.interval > 0, let next = model.nextChange {
+                lines.append(String(localized: "Prochain serveur vers \(next.formatted(date: .omitted, time: .shortened))"))
+            } else if model.exposed, let since = model.stoppedSince, Calendar.current.isDateInToday(since) {
+                lines.append(String(localized: "Depuis \(since.formatted(date: .omitted, time: .shortened))"))
+            }
+        }
+        if DataCap.on { lines.append(String(localized: "Données ce mois : \(dataSize(model.monthUsage)) sur \(dataSize(DataCap.limit))")) }
+        return lines
+    }
+
+    @ViewBuilder private var actions: some View {
+        let main = PillStyle(fill: look.ink, ink: look.inverse, height: 40, size: 14, padding: 12)
+        let second = PillStyle(ink: look.ink, border: look.rule, height: 40, size: 14, wide: false, padding: 14)
+        HStack(spacing: 8) {
+            if look.working {
+                Button {} label: { Text(look.title) }.buttonStyle(main).disabled(true)
+            } else if model.installed {
+                Button { model.changeNow() } label: {
+                    Text(model.paused != nil ? "Reprendre" : model.singleRunning ? "Reconnecter" : "Changer de serveur")
+                }
+                .buttonStyle(main).disabled(model.busy)
+                Button("Arrêter") { model.stop() }.buttonStyle(second).disabled(model.busy).help("Couper le VPN").fixedSize()
+            } else if model.canStart {
+                Button("Connecter le VPN") { model.apply() }.buttonStyle(main).disabled(!model.canApply)
+            } else {
+                Button("Choisir les serveurs") { showWindow(.servers) }.buttonStyle(main).help(model.startHint)
+            }
+        }
+    }
+
+    // MARK: Favoris
+
+    /// Les favoris, sinon les premiers serveurs de la liste
+    @ViewBuilder private var favorites: some View {
+        let starred = model.library.servers.filter(\.favorite)
+        let shown = Array((starred.isEmpty ? model.library.servers : starred).prefix(5))
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(starred.isEmpty ? "Serveurs" : "Favoris")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                    .padding(.horizontal, 10).padding(.bottom, 4)
+                ForEach(shown) { MenuBarServer(server: $0, model: model) }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 12)
+        }
+    }
+
+    // MARK: Bas du panneau
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button("Tous les serveurs") { showWindow(.servers) }.buttonStyle(SoftStyle(wide: true))
+            Button("Ouvrir l'app") { showWindow() }.buttonStyle(SoftStyle(wide: true))
+            Menu { more } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Autres actions")
+            .accessibilityLabel("Autres actions")
+        }
+        .padding(12)
+    }
+
+    @ViewBuilder private var more: some View {
         if let uplink = model.uplink { Text("Connexion : \(uplink.title)") }
-        if DataCap.on { Text("Données ce mois : \(dataSize(model.monthUsage)) sur \(dataSize(DataCap.limit))") }
-        if model.state == .paused, let text = model.resumeText { Text(text) }
-        if let reason = model.holdReason {
-            Text("Changement reporté : \(reason.text)")
-        } else if model.currentID != nil, model.interval > 0, let next = model.nextChange {
-            Text("Prochain changement vers \(next.formatted(date: .omitted, time: .shortened))")
-        }
-
-        Divider()
-
-        Button(model.state == .paused ? "Reprendre maintenant"
-               : model.singleRunning ? "Reconnecter" : "Changer de serveur maintenant") { model.changeNow() }
-            .disabled(!model.installed || model.busy)
         if !model.library.single {
             Menu("Aller sur") {
                 FavoritesFirst(items: servers, id: \.id, favorite: { model.isFavorite(installed: $0.id) }) { server in
@@ -199,22 +300,11 @@ struct MenuBarMenu: View {
 
         if model.installed {
             Menu("Mettre en pause") { PauseChoices(model: model) }.disabled(!model.canPause)
-            Button("Arrêter le VPN") { model.stop() }.disabled(model.busy)
-        } else {
-            Button(model.library.single ? "Démarrer le VPN" : "Démarrer la rotation") { model.apply() }.disabled(!model.canApply)
         }
 
         Divider()
 
-        Button("Ouvrir VPN Rotate") { showWindow() }
         Button("Quitter VPN Rotate") { NSApp.terminate(nil) }.keyboardShortcut("q")
-    }
-
-    private var headline: String {
-        if model.busy { return String(localized: "Opération en cours…") }
-        if model.state == .connected, let name = model.currentName { return String(localized: "Connecté : \(name)") }
-        if model.state == .waiting, let name = model.tunnelName { return String(localized: "En attente de connexion : \(name)") }
-        return model.state.title
     }
 
     /// Un pays : passe sur un de ses serveurs, dans la rotation si possible
@@ -229,10 +319,49 @@ struct MenuBarMenu: View {
         model.activeNames.sorted { $0.key < $1.key }.map { (id: $0.key, name: $0.value) }
     }
 
-    private func showWindow() {
+    /// Sans page précisée, la fenêtre reste où elle était
+    private func showWindow(_ page: Page? = nil) {
+        if let page { navigation.page = page }
         NSApp.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Un serveur du panneau : un clic s'y connecte
+private struct MenuBarServer: View {
+    let server: Server
+    @ObservedObject var model: Model
+    @StateObject private var hovering = Box(false)
+
+    var body: some View {
+        let code = countryCode(in: server.name)
+        let connected = model.connectedServer == server.id
+        Button { model.go(to: server) } label: {
+            HStack(spacing: 10) {
+                CountryIcon(code: code, size: 22)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(code.map(countryName) ?? server.name).font(.system(size: 14, weight: .semibold))
+                    if code != nil { Text(verbatim: server.name).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 8)
+                if connected {
+                    Label("Connecté", systemImage: "checkmark").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.connectedLine)
+                } else if case .time(let time)? = model.latencies[server.id] {
+                    Text(verbatim: "\(Int(time.rounded())) ms").font(.system(size: 13)).monospacedDigit().foregroundStyle(Theme.dim)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 42)
+            .background(hovering.value && !connected ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering.value = $0 }
+        .allowsHitTesting(!connected)
+        .disabled(model.busy || !model.hasWireGuard)
+        .help(connected ? String(localized: "Connecté") : model.goHint(server))
     }
 }
 

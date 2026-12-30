@@ -1,6 +1,7 @@
 #!/bin/bash
 # Dessine chaque écran de l'application, en français et en anglais, puis vérifie les images.
-# Usage : tests/screens.sh [DOSSIER_DES_IMAGES]. Données inventées ; ni VPN, ni réseau, ni vos réglages.
+# Usage : tests/screens.sh [DOSSIER_DES_IMAGES] [DÉBUTS_DE_NOMS], par exemple « carte,arret » pour
+# ne redessiner que ces écrans. Données inventées ; ni VPN, ni réseau, ni vos réglages.
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${TMPDIR:-/tmp}/vpnrotate-tests/ecrans-travail"
@@ -13,13 +14,14 @@ FILES=("$WORK/App.swift")
 for file in $(grep 'app/App.swift' "$ROOT/app/build.sh" | tr ' ' '\n' | grep '\.swift$'); do
   [ "$file" = app/App.swift ] || FILES+=("$ROOT/$file")
 done
-xcrun swiftc -parse-as-library -Onone -suppress-warnings -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+xcrun swiftc -j "$(sysctl -n hw.ncpu)" -parse-as-library -Onone -suppress-warnings -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
   "${FILES[@]}" "$ROOT/tests/Screens.swift" -o "$WORK/Screens"
 
 # Une fausse application par langue, avec son propre identifiant : vos réglages ne sont ni lus ni changés
 draw() {
-  local lang="$1" app="$WORK/$1.app/Contents"
-  mkdir -p "$app/MacOS" "$app/Resources/wireguard/bin" "$OUT/$lang" "$WORK/$lang-data"
+  local lang="$1" part="$3" name="$1-$3"
+  local app="$WORK/$name.app/Contents"
+  mkdir -p "$app/MacOS" "$app/Resources/wireguard/bin" "$OUT/$lang" "$WORK/$name-data"
   cp "$WORK/Screens" "$app/MacOS/Screens"
   cp "$ROOT/app/countries.bin" "$ROOT/app/AppIcon.icns" "$app/Resources/"
   cp -R "$ROOT/app/$lang.lproj" "$app/Resources/"
@@ -30,7 +32,7 @@ draw() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>VPN Rotate</string>
-  <key>CFBundleIdentifier</key><string>local.vpnrotate.screens.$lang</string>
+  <key>CFBundleIdentifier</key><string>local.vpnrotate.screens.$name</string>
   <key>CFBundleExecutable</key><string>Screens</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -39,16 +41,18 @@ draw() {
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-  VPNROTATE_TEST_ROOT="$WORK/$lang-data" VPNROTATE_LIBRARY="$WORK/$lang-data/library" \
-    "$app/MacOS/Screens" "$OUT/$lang" -AppleLanguages "($lang)" -AppleLocale "$2" 2>"$WORK/$lang.err" \
-    || { tail -5 "$WORK/$lang.err"; return 1; }
+  VPNROTATE_TEST_ROOT="$WORK/$name-data" VPNROTATE_LIBRARY="$WORK/$name-data/library" \
+    "$app/MacOS/Screens" "$OUT/$lang" "$part/$PARTS" "$ONLY" -AppleLanguages "($lang)" -AppleLocale "$2" 2>"$WORK/$name.err" \
+    || { tail -5 "$WORK/$name.err"; return 1; }
 }
-draw fr fr_FR > "$WORK/fr.txt" & A=$!
-draw en en_US > "$WORK/en.txt" & B=$!
-status=0
-wait $A || status=1
-wait $B || status=1
-echo "Français"; cat "$WORK/fr.txt"
-echo "Anglais"; cat "$WORK/en.txt"
+# Chaque langue est partagée entre deux dessinateurs, qui travaillent en même temps
+PARTS=2 ONLY="${2:-}" status=0 jobs=()
+for part in 1 2; do
+  draw fr fr_FR $part > "$WORK/fr-$part.txt" & jobs+=($!)
+  draw en en_US $part > "$WORK/en-$part.txt" & jobs+=($!)
+done
+for job in "${jobs[@]}"; do wait "$job" || status=1; done
+echo "Français"; cat "$WORK"/fr-[12].txt
+echo "Anglais"; cat "$WORK"/en-[12].txt
 echo "Images : $OUT"
 exit $status

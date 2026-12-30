@@ -173,6 +173,7 @@ extension Model {
                      always: @escaping () -> Void = {}) {
         // Le tunnel va peut-être changer : une mesure en cours serait faussée
         cancelMeasurement()
+        action = arguments.first
         busy = true
         message = nil
         // À la seconde près, comme l'heure écrite par rotate.sh
@@ -194,6 +195,7 @@ extension Model {
             always()
             refresh()
             busy = false
+            action = nil
         }
     }
 }

@@ -368,7 +368,8 @@ struct CircuitCard: View {
                 }
             }
         }
-        .floatingCard()
+        .padding(14)
+        .surfaceCard(16)
     }
 
     private func chip(_ visit: Visit) -> some View {

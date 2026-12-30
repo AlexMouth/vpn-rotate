@@ -19,6 +19,15 @@ struct LogEntry: Equatable {
         }
     }
 
+    /// Le moment exact, en heure du Mac
+    var moment: Date? {
+        guard let date else { return nil }
+        let numbers = (date + "-" + time.replacingOccurrences(of: ":", with: "-")).split(separator: "-").compactMap { Int($0) }
+        guard numbers.count == 6 else { return nil }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(
+            year: numbers[0], month: numbers[1], day: numbers[2], hour: numbers[3], minute: numbers[4], second: numbers[5]))
+    }
+
     /// Vrai si la ligne commence par "AAAA-MM-JJ HH:MM:SS " (sans expression régulière, plus rapide)
     private static func isDated(_ line: String) -> Bool {
         let pattern = Array("0000-00-00 00:00:00 ".utf8)
