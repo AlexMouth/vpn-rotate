@@ -326,7 +326,7 @@ struct QuietCard: View {
     @AppStorage(AppRules.holdOnKey) private var apps = true
 
     var body: some View {
-        SettingsCard(symbol: "phone.badge.waveform.fill", color: .teal, title: "Ne pas déranger",
+        SettingsCard(symbol: "phone.badge.waveform.fill", title: "Ne pas déranger",
                      subtitle: "Le changement de serveur coupe la connexion quelques secondes : il attend la fin d'un appel, d'un téléchargement ou la fermeture des apps choisies.") {
             toggle($calls, "Pendant un appel",
                    "Micro ou caméra utilisés (Zoom, Teams, FaceTime, Meet…). Rien n'est écouté : l'app voit seulement s'ils sont allumés. Au plus 3 heures.")
@@ -344,7 +344,7 @@ struct QuietCard: View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

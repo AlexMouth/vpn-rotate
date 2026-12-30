@@ -165,13 +165,13 @@ struct AppListEditor: View {
                     Button { save(ids.value.filter { $0 != id }) } label: {
                         Image(systemName: "minus.circle.fill")
                     }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .buttonStyle(.borderless).foregroundStyle(Theme.dim)
                     .help("Retirer de la liste")
                     .accessibilityLabel("Retirer \(AppRules.name(id))")
                 }
             }
             if ids.value.isEmpty {
-                Text("Aucune app choisie.").font(.caption).foregroundStyle(.secondary)
+                Text("Aucune app choisie.").font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
             if ids.value.count < AppRules.limit {
                 Button("Ajouter une app…") { choose() }.controlSize(.small)
@@ -211,13 +211,13 @@ struct AppsCard: View {
     @AppStorage(WakeRotation.minutesKey) private var wakeMinutes = 60
 
     var body: some View {
-        SettingsCard(symbol: "app.badge.checkmark.fill", color: .purple, title: "Apps et réveil",
+        SettingsCard(symbol: "app.badge.checkmark.fill", title: "Apps et réveil",
                      subtitle: "Certaines apps refusent les VPN, et une longue veille est un bon moment pour changer d'adresse.") {
             Toggle(isOn: $pauseOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mettre le VPN en pause pour certaines apps")
                     Text("Banque, impôts… Tant qu'une de ces apps est ouverte, le VPN et le blocage sont coupés. Il reprend à sa fermeture, avec une notification. Si vous reprenez vous-même, l'app n'insiste pas.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -225,14 +225,14 @@ struct AppsCard: View {
             if pauseOn { AppListEditor(key: AppRules.pauseKey) }
             if let name = model.appPause {
                 Label("En pause : \(name) est ouverte.", systemImage: "pause.circle.fill")
-                    .font(.callout).foregroundStyle(.purple)
+                    .font(.callout).foregroundStyle(Theme.exposed)
             }
             Divider()
             Toggle(isOn: $wakeOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nouveau serveur au réveil du Mac")
                     Text("Après une longue veille, l'app passe au serveur suivant dès que le réseau revient. Seulement en rotation.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

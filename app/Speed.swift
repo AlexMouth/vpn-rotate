@@ -287,13 +287,13 @@ struct SpeedCard: View {
     @StateObject private var showAllLog = Box(false)
 
     var body: some View {
-        SettingsCard(symbol: "speedometer", color: .orange, title: "Débit des serveurs",
+        SettingsCard(symbol: "speedometer", title: "Débit des serveurs",
                      subtitle: "Vitesse réelle de téléchargement et données perdues à travers chaque serveur, via le test de vitesse de Cloudflare. Environ 40 Mo par serveur.") {
             Toggle(isOn: $switchWhenSlow) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Changer de serveur si la connexion rame")
                     Text("Petit contrôle toutes les 5 minutes (100 Ko). Sous 3 Mbit/s, passage au serveur suivant, avec une notification. Une connexion qui coupe 3 fois en 15 minutes change aussi de serveur, même si ce réglage est coupé.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -304,7 +304,7 @@ struct SpeedCard: View {
                     Text(model.speeds.count >= 2
                          ? "Le serveur suivant est tiré au sort, avec plus de chances pour les plus rapides, et moins pour ceux qui mettent longtemps à se connecter, coupent souvent ou perdent des données. Remplace l'ordre choisi tant que l'app est ouverte."
                          : "Mesurez d'abord au moins 2 serveurs : en attendant, l'ordre choisi s'applique.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -313,7 +313,7 @@ struct SpeedCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Remesurer les serveurs chaque semaine")
                     Text("La nuit, entre 1 h et 6 h, quand le Mac n'est pas utilisé depuis 15 minutes. Environ 40 Mo par serveur. S'arrête dès que vous revenez.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -336,7 +336,7 @@ struct SpeedCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Text(event.date.formatted(.relative(presentation: .named)))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                             .help(event.date.formatted(date: .abbreviated, time: .shortened))
                     }
                     .accessibilityElement(children: .combine)
@@ -371,14 +371,14 @@ struct SpeedCard: View {
             if let status = model.speedStatus {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text(status).font(.callout).foregroundStyle(.secondary)
+                    Text(status).font(.callout).foregroundStyle(Theme.dim)
                 }
             } else if let text = lastText.value {
-                Text(text).font(.callout).foregroundStyle(.secondary)
+                Text(text).font(.callout).foregroundStyle(Theme.dim)
             }
             if !model.canTestAllSpeeds && model.speedTask == nil {
                 Text("Le test de toute la rotation demande le VPN en marche, en rotation, avec les réglages appliqués.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let rows = results
@@ -392,16 +392,16 @@ struct SpeedCard: View {
                         HStack {
                             Text(server.name).lineLimit(1)
                             if slow.contains(server.id) {
-                                Text("lent").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                                Text("lent").font(.caption.weight(.semibold)).foregroundStyle(Theme.exposed)
                             }
                             if !server.enabled {
-                                Text("hors rotation").font(.caption).foregroundStyle(.secondary)
+                                Text("hors rotation").font(.system(size: 12)).foregroundStyle(Theme.dim)
                             }
                             Spacer()
                             if let loss = result.loss, SpeedResult.lossPercent(loss) > 0 { LossLabel(loss: loss).font(.caption) }
                             if let ms = result.ms {
                                 Text(SpeedResult.msText(ms)).monospacedDigit().font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.dim)
                                     .help("Temps de réponse")
                             }
                             Text(SpeedResult.text(result.mbps)).monospacedDigit().font(.callout.weight(.medium))
@@ -409,13 +409,13 @@ struct SpeedCard: View {
                         GeometryReader { geo in
                             Capsule().fill(.quaternary)
                                 .overlay(alignment: .leading) {
-                                    Capsule().fill(slow.contains(server.id) ? Color.orange : Color.accentColor)
+                                    Capsule().fill(slow.contains(server.id) ? Theme.exposed : Theme.action)
                                         .frame(width: max(4, geo.size.width * result.mbps / best))
                                 }
                         }
                         .frame(height: 4)
                         Text(result.date.formatted(.relative(presentation: .named)))
-                            .font(.caption2).foregroundStyle(.tertiary)
+                            .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -429,7 +429,7 @@ struct SpeedCard: View {
                         Button("Retirer de la rotation") { model.dropSlowServers() }
                     }
                     Text("Ils restent dans la liste, simplement décochés. Appliquez ensuite pour mettre la rotation à jour.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -438,10 +438,10 @@ struct SpeedCard: View {
 
     private func color(_ kind: SmartEvent.Kind) -> Color {
         switch kind {
-        case .remeasure, .wake: .accentColor
-        case .hold: .teal
-        case .app: .purple
-        case .slow, .pause: .orange
+        case .remeasure, .wake: Theme.accent
+        case .hold: Theme.dim
+        case .app: Theme.dim
+        case .slow, .pause: Theme.exposed
         }
     }
 

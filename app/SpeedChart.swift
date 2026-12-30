@@ -143,7 +143,7 @@ struct SpeedChart: View {
         let near = hovered.value.flatMap { date in
             points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
         }
-        let tint = metric == .speed ? Color.accentColor : Color.teal
+        let tint = metric == .speed ? Theme.accent : Theme.lit
         return Chart {
             ForEach(points, id: \.date) { point in
                 let value = metric.value(point) ?? 0

@@ -55,13 +55,13 @@ struct BatteryCard: View {
     @AppStorage(BatteryMode.factorKey) private var factor = BatteryMode.defaultFactor
 
     var body: some View {
-        SettingsCard(symbol: "battery.75percent", color: .green, title: "Mode batterie",
+        SettingsCard(symbol: "battery.75percent", title: "Mode batterie",
                      subtitle: "Sur batterie, les changements de serveur s'espacent. Le rythme normal revient sur secteur.") {
             Toggle(isOn: $on) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Changer moins souvent sur batterie")
                     Text(on ? summary : String(localized: "Désactivé : le même rythme sur batterie et sur secteur."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -73,7 +73,7 @@ struct BatteryCard: View {
                         ChoiceTile(selected: factor == value) { factor = value } content: {
                             VStack(spacing: 0) {
                                 Text("\(value)×").font(.system(size: 22, weight: .semibold, design: .rounded))
-                                Text("moins souvent").font(.caption).foregroundStyle(.secondary)
+                                Text("moins souvent").font(.system(size: 12)).foregroundStyle(Theme.dim)
                             }
                             .padding(.vertical, 10)
                         }

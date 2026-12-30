@@ -3,7 +3,7 @@ import SwiftUI
 /// Cartes des Réglages sur la connexion : mode, fréquence, ordre, blocage hors VPN
 extension SettingsPage {
     var mode: some View {
-        SettingsCard(symbol: "point.3.connected.trianglepath.dotted", color: .green, title: "Mode de connexion",
+        SettingsCard(symbol: "point.3.connected.trianglepath.dotted", title: "Mode de connexion",
                      subtitle: "Changer régulièrement de serveur, ou rester sur le même.") {
             HStack(spacing: 10) {
                 tile(!model.library.single, "arrow.triangle.2.circlepath", "Rotation",
@@ -28,7 +28,7 @@ extension SettingsPage {
 
     var frequency: some View {
         let perDay = max(1, 1440 / model.library.minutes)
-        return SettingsCard(symbol: "timer", color: .blue, title: "Fréquence de rotation",
+        return SettingsCard(symbol: "timer", title: "Fréquence de rotation",
                             subtitle: perDay > 1 ? "Environ \(perDay) changements par jour, avec une brève coupure à chaque fois."
                                 : "Environ 1 changement par jour, avec une brève coupure à chaque fois.") {
             HStack(spacing: 8) {
@@ -40,7 +40,7 @@ extension SettingsPage {
                             Text("\(value < 60 ? value : value / 60)")
                                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                             Text(value < 60 ? "min" : value == 60 ? "heure" : "heures")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         }
                         .padding(.vertical, 10)
                     }
@@ -55,14 +55,14 @@ extension SettingsPage {
                 TextField("Minutes", value: minutes, format: .number)
                     .textFieldStyle(.roundedBorder).labelsHidden()
                     .multilineTextAlignment(.trailing).frame(width: 70)
-                Text("min").foregroundStyle(.secondary)
+                Text("min").foregroundStyle(Theme.dim)
                 Stepper("Minutes", value: minutes, in: 1...1440).labelsHidden()
             }
         }
     }
 
     var order: some View {
-        SettingsCard(symbol: "arrow.triangle.swap", color: .purple, title: "Ordre des serveurs",
+        SettingsCard(symbol: "arrow.triangle.swap", title: "Ordre des serveurs",
                      subtitle: "Comment le serveur suivant est choisi.") {
             HStack(spacing: 10) {
                 tile(!model.library.random, "list.number", "Dans l'ordre",
@@ -76,7 +76,7 @@ extension SettingsPage {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Jamais deux fois le même pays de suite")
                         Text("Le serveur suivant est pris dans un autre pays, s'il y en a un. Tant que l'app est ouverte.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -91,13 +91,13 @@ extension SettingsPage {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: symbol).font(.title2)
-                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .foregroundStyle(selected ? Theme.action : .secondary)
                     Spacer()
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(selected ? Color.accentColor : .secondary.opacity(0.5))
+                        .foregroundStyle(selected ? Theme.action : .secondary.opacity(0.5))
                 }
                 Text(title).font(.body.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -108,7 +108,7 @@ extension SettingsPage {
 
     var killSwitch: some View {
         let on = model.library.killSwitch
-        return SettingsCard(symbol: on ? "lock.shield.fill" : "lock.open.fill", color: on ? .green : .orange,
+        return SettingsCard(symbol: on ? "lock.shield.fill" : "lock.open.fill",
                             title: "Blocage hors VPN",
                             subtitle: "Coupe Internet quand le tunnel tombe ou pendant un changement de serveur : votre vraie adresse ne sort jamais. Le réseau local reste accessible.") {
             Toggle(isOn: Binding(get: { model.library.killSwitch },
@@ -117,7 +117,7 @@ extension SettingsPage {
                     Text("Bloquer le trafic hors du tunnel")
                     Text(on ? "Si aucun serveur ne répond, Internet reste coupé jusqu'à « Arrêter »."
                             : "Désactivé : votre vraie adresse peut apparaître quelques secondes à chaque connexion, ou si le tunnel tombe.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

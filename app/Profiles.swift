@@ -109,16 +109,16 @@ struct ProfilesCard: View {
     @StateObject private var newName = Box("")
 
     var body: some View {
-        SettingsCard(symbol: "person.crop.rectangle.stack.fill", color: .pink, title: "Profils",
+        SettingsCard(symbol: "person.crop.rectangle.stack.fill", title: "Profils",
                      subtitle: "Maison, Travail, Streaming… Chaque profil garde ses serveurs, leur ordre, le rythme et le mode. Passez de l'un à l'autre ici ou depuis la barre des menus.") {
             ForEach(model.profiles) { profile in
                 HStack {
                     Image(systemName: profile.matches(model.library) ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(profile.matches(model.library) ? Color.green : Color.secondary)
+                        .foregroundStyle(profile.matches(model.library) ? Theme.action : Theme.dim)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(profile.name)
-                        Text(detail(profile)).font(.caption).foregroundStyle(.secondary)
+                        Text(detail(profile)).font(.system(size: 12)).foregroundStyle(Theme.dim)
                     }
                     Spacer()
                     Button("Utiliser") { model.useProfile(profile) }
@@ -140,7 +140,7 @@ struct ProfilesCard: View {
                     .disabled(Profile.clean(newName.value).isEmpty || !model.canStart)
             }
             Text("Un profil du même nom est remplacé. Le blocage hors VPN ne change pas avec les profils.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

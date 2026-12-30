@@ -75,7 +75,7 @@ struct DiagnosticCard: View {
     @StateObject private var copied = Box(false)
 
     var body: some View {
-        SettingsCard(symbol: "stethoscope", color: .blue, title: "Diagnostic",
+        SettingsCard(symbol: "stethoscope", title: "Diagnostic",
                      subtitle: "Vérifie le service, WireGuard, le tunnel, les DNS, l'IPv6, le blocage, les serveurs et les erreurs récentes. Rien n'est modifié.") {
             HStack {
                 Button {
@@ -110,11 +110,11 @@ struct DiagnosticCard: View {
                       : current.problems == 1 ? "1 problème trouvé." : "\(current.problems) problèmes trouvés.",
                       systemImage: current.problems == 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(current.problems == 0 ? .green : .orange)
+                    .foregroundStyle(current.problems == 0 ? Theme.connectedLine : Theme.exposed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .trailing) {
                         Text(current.date.formatted(date: .omitted, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     }
                 // Problèmes d'abord
                 LeakItemsList(items: current.items.filter { $0.ok == false }

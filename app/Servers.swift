@@ -59,8 +59,8 @@ struct ServersView: View {
         .overlay {
             if dropping.value {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .fill(Theme.accent.opacity(0.12))
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                     .overlay {
                         Label("Déposez pour ajouter", systemImage: "plus.circle.fill")
                             .font(.title2.weight(.semibold))

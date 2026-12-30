@@ -72,13 +72,13 @@ struct DataCapCard: View {
     @AppStorage(DataCap.gigabytesKey) private var gigabytes = DataCap.defaultGigabytes
 
     var body: some View {
-        SettingsCard(symbol: "chart.bar.fill", color: .cyan, title: "Limite de données",
+        SettingsCard(symbol: "chart.bar.fill", title: "Limite de données",
                      subtitle: "Pour un forfait ou un abonnement VPN limité : une notification à 80 % puis à 100 % du mois. Rien n'est coupé.") {
             Toggle(isOn: $on) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Me prévenir chaque mois")
                     Text("Compte ce qui passe par le VPN depuis le 1er du mois, reçu et envoyé.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -90,7 +90,7 @@ struct DataCapCard: View {
                     Spacer()
                     TextField("Go", value: $gigabytes, format: .number)
                         .multilineTextAlignment(.trailing).frame(width: 70)
-                    Text("Go").foregroundStyle(.secondary)
+                    Text("Go").foregroundStyle(Theme.dim)
                     Stepper("Limite", value: $gigabytes, in: DataCap.range, step: 10).labelsHidden()
                 }
                 usage
@@ -102,11 +102,11 @@ struct DataCapCard: View {
         let used = model.monthUsage
         let limit = Int64(min(DataCap.range.upperBound, max(DataCap.range.lowerBound, gigabytes))) * 1_000_000_000
         let ratio = min(1, Double(used) / Double(limit))
-        let tint: Color = ratio >= 1 ? .red : ratio >= 0.8 ? .orange : .accentColor
+        let tint: Color = ratio >= 0.8 ? Theme.exposed : Theme.action
         return VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: ratio).tint(tint)
             Text("Ce mois : \(dataSize(used)) sur \(dataSize(limit)) (\(Int((ratio * 100).rounded())) %)")
-                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .font(.system(size: 12)).foregroundStyle(Theme.dim).monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }

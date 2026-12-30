@@ -24,30 +24,31 @@ struct IconBadge: View {
     }
 }
 
+/// Un réglage ouvert : son titre, son explication, puis toutes ses options
 struct SettingsCard<Content: View>: View {
     let symbol: String
-    let color: Color
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                IconBadge(symbol: symbol, color: color)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                    Text(subtitle).font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 42, height: 42)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             content
         }
-        .padding(18)
-        .background(Color(nsColor: .controlBackgroundColor),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.08)))
     }
 }
 
@@ -61,10 +62,10 @@ struct ChoiceTile<Content: View>: View {
         Button(action: action) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(selected ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04),
+                .background(selected ? Theme.selected : Theme.raised,
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08),
+                    .strokeBorder(selected ? Theme.action : Color.clear,
                                   lineWidth: selected ? 2 : 1))
                 .contentShape(Rectangle())
         }

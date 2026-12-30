@@ -277,7 +277,7 @@ struct CircuitMap {
     }
 
     private func color(_ name: String) -> Color {
-        name == current ? VPNState.connected.color : .accentColor
+        name == current ? VPNState.connected.color : Theme.accent
     }
 }
 
@@ -390,7 +390,7 @@ struct CircuitCard: View {
         let path = route(in: visit.name)
         let live = visit.id == circuit.visits.last?.id && visit.name == current
         let selected = selection == visit.id
-        let color = live ? VPNState.connected.color : Color.accentColor
+        let color = live ? VPNState.connected.color : Theme.accent
         let countries = [path.entry, path.exit].compactMap { $0 }.map(flag)
         return Button {
             selection = selected ? nil : visit.id

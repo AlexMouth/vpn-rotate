@@ -17,6 +17,8 @@ final class Model: ObservableObject {
     @Published var applied: Library?
     @Published var installed = false
     @Published var hasWireGuard = false
+    /// Dernier relevé du blocage hors VPN dans le pare-feu du Mac
+    @Published var blockState: BlockState?
     @Published var currentID: String?
     @Published var interface: String?
     @Published var lastChange: Date?

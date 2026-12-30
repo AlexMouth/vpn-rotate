@@ -45,7 +45,7 @@ struct WelcomeView: View {
     private var dots: some View {
         HStack(spacing: 8) {
             ForEach(0..<3) { index in
-                Capsule().fill(index == step.value ? Color.accentColor : Color.secondary.opacity(0.3))
+                Capsule().fill(index == step.value ? Theme.accent : Color.secondary.opacity(0.3))
                     .frame(width: index == step.value ? 22 : 8, height: 8)
             }
         }
@@ -56,7 +56,7 @@ struct WelcomeView: View {
 
     private func header(_ symbol: String, _ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 40)).foregroundStyle(.tint)
+            Image(systemName: symbol).font(.system(size: 40)).foregroundStyle(Theme.accent)
             Text(title).font(.title2.weight(.semibold))
             Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -69,8 +69,8 @@ struct WelcomeView: View {
             header("square.and.arrow.down.on.square", "Bienvenue dans VPN Rotate",
                    "Ajoutez les fichiers WireGuard .conf de votre fournisseur VPN : un fichier par serveur. Vous les trouvez dans votre espace client, rubrique WireGuard.")
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.accentColor.opacity(dropping.value ? 0.15 : 0.06))
-                .strokeBorder(Color.accentColor.opacity(dropping.value ? 1 : 0.5), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .fill(Theme.accent.opacity(dropping.value ? 0.15 : 0.06))
+                .strokeBorder(Theme.accent.opacity(dropping.value ? 1 : 0.5), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                 .frame(height: 110)
                 .overlay {
                     VStack(spacing: 8) {

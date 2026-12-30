@@ -27,6 +27,8 @@ extension Model {
         assign(\.hasWireGuard, Bundle.main.resourcePath
             .map { fm.isExecutableFile(atPath: $0 + "/wireguard/bin/wg-quick") } == true)
 
+        assign(\.blockState, BlockState(file: contents(share + "/killswitch")))
+
         let intervalPath = share + "/interval"
         if changed(intervalPath) {
             assign(\.interval, TimeInterval(contents(intervalPath)

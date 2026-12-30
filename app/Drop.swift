@@ -82,7 +82,7 @@ struct DropHint: View {
             Rectangle().fill(.black.opacity(0.25))
             VStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.down.on.square.fill")
-                    .font(.system(size: 38)).foregroundStyle(.tint)
+                    .font(.system(size: 38)).foregroundStyle(Theme.accent)
                 Text("Déposez vos fichiers pour ajouter des serveurs").font(.title3.weight(.semibold))
                 Text("Fichiers .conf WireGuard, archive .zip ou dossier")
                     .foregroundStyle(.secondary)

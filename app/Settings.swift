@@ -1,16 +1,25 @@
 import SwiftUI
 
-/// Rubriques de la page Réglages
+/// Groupes de la colonne « Avancé » de la page Réglages
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case rotation = "Rotation", automatic = "Automatique", security = "Sécurité", app = "App", maintenance = "Maintenance"
+    case rotation = "Rotation", security = "Sécurité et mesures", app = "App", maintenance = "Entretien"
     var id: Self { self }
     var label: String { String(localized: String.LocalizationValue(rawValue)) }
+
+    var hint: LocalizedStringKey {
+        switch self {
+        case .rotation: "Rythme, ordre, horaires, profils"
+        case .security: "Blocage, fuites, débit, forfait"
+        case .app: "Notifications, barre des menus, clavier"
+        case .maintenance: "Mises à jour, sauvegarde, diagnostic"
+        }
+    }
 }
 
 /// Chaque carte des Réglages, dans l'ordre d'affichage, avec ses mots-clés de recherche
 enum SettingsItem: String, CaseIterable, Identifiable {
-    case mode = "Mode de connexion", profiles = "Profils", frequency = "Fréquence de rotation", order = "Ordre des serveurs"
-    case schedule = "Horaires", battery = "Mode batterie", wifi = "Réseaux Wi-Fi", quiet = "Ne pas déranger", apps = "Apps et réveil"
+    case mode = "Mode de connexion", frequency = "Fréquence de rotation", order = "Ordre des serveurs"
+    case schedule = "Horaires", battery = "Mode batterie", profiles = "Profils", wifi = "Réseaux Wi-Fi", quiet = "Ne pas déranger", apps = "Apps et réveil"
     case killSwitch = "Blocage hors VPN", leaks = "Vérifier les fuites", speed = "Débit des serveurs", dataCap = "Limite de données"
     case notifications = "Notifications", menuBar = "Barre des menus", hotkey = "Raccourci clavier", shortcuts = "Raccourcis"
     case login = "Ouverture automatique"
@@ -20,13 +29,14 @@ enum SettingsItem: String, CaseIterable, Identifiable {
 
     var tab: SettingsTab {
         switch self {
-        case .mode, .profiles, .frequency, .order: .rotation
-        case .schedule, .battery, .wifi, .quiet, .apps: .automatic
+        case .mode, .profiles, .frequency, .order, .schedule, .battery, .wifi, .quiet, .apps: .rotation
         case .killSwitch, .leaks, .speed, .dataCap: .security
         case .notifications, .menuBar, .hotkey, .shortcuts, .login: .app
         case .diagnostic, .updates, .backup, .wireGuard, .uninstall: .maintenance
         }
     }
+
+    var label: String { String(localized: String.LocalizationValue(rawValue)) }
 
     /// Mots en plus du titre, en français et en anglais
     private var keywords: String {
@@ -68,6 +78,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
 
 struct SettingsPage: View {
     @EnvironmentObject var model: Model
+    @ObservedObject var navigation: Navigation
     @StateObject var confirmUninstall = Box(false)
     @StateObject var restoreFile = Box<URL?>(nil)
     @StateObject var backupNote = Box<String?>(nil)
@@ -87,12 +98,18 @@ struct SettingsPage: View {
     @StateObject var loginItem = LoginItem()
     @EnvironmentObject var updater: Updater
     @AppStorage(Updater.autoKey) var autoUpdate = true
-    @AppStorage("settingsTab") private var tab: SettingsTab = .rotation
-    @StateObject private var query = Box("")
-    private var searching: Bool { !query.value.trimmingCharacters(in: .whitespaces).isEmpty }
+    // Ceux de « L'essentiel » ; les cartes les changent aussi
+    @AppStorage(WiFiRules.onKey) var wifiOn = false
+    @AppStorage(WiFiRules.startKey) var wifiStart = true
+    @AppStorage(QuietTimes.callsKey) var quietCalls = true
+    @StateObject var location = LocationAccess()
+    /// Groupe déplié dans « Avancé » (vide : aucun)
+    @AppStorage("settingsGroup") var openGroup = SettingsTab.rotation.rawValue
+    /// Change à chaque réglage modifié, pour relire les valeurs affichées à droite
+    @StateObject var changes = Box(0)
 
     /// Réglages qui ont un sens dans la situation actuelle
-    private func available(_ item: SettingsItem) -> Bool {
+    func available(_ item: SettingsItem) -> Bool {
         switch item {
         case .frequency, .order, .schedule: !model.library.single
         case .battery: !model.library.single && BatteryMode.hasBattery
@@ -100,7 +117,7 @@ struct SettingsPage: View {
         }
     }
 
-    @ViewBuilder private func card(_ item: SettingsItem) -> some View {
+    @ViewBuilder func card(_ item: SettingsItem) -> some View {
         switch item {
         case .mode: mode
         case .profiles: ProfilesCard()
@@ -136,59 +153,19 @@ struct SettingsPage: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                HStack(spacing: 12) {
-                    Picker("Rubrique", selection: $tab) {
-                        ForEach(SettingsTab.allCases) { t in
-                            Text(t.label).tag(t)
-                        }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                    .disabled(searching)
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("Rechercher un réglage", text: $query.value)
-                            .textFieldStyle(.plain)
-                            .onExitCommand { query.value = "" }
-                        if searching {
-                            Button { query.value = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Effacer la recherche")
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .frame(width: 210)
+        GeometryReader { box in
+            HStack(alignment: .top, spacing: 12) {
+                Group {
+                    if let item = navigation.setting, available(item) { opened(item) } else { essentials }
                 }
-                .padding(.bottom, 4)
-                if searching {
-                    let found = SettingsItem.allCases.filter { available($0) && $0.matches(query.value) }
-                    if found.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(.tertiary)
-                            Text("Aucun réglage ne correspond à « \(query.value) ».").foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    }
-                    ForEach(found) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Onglet \(item.tab.label)").font(.caption).foregroundStyle(.secondary)
-                                .padding(.leading, 4)
-                            card(item)
-                        }
-                    }
-                } else {
-                    ForEach(SettingsItem.allCases.filter { $0.tab == tab && available($0) }) { item in
-                        card(item)
-                    }
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .surfaceCard()
+                AdvancedSettings(page: self)
+                    .frame(width: box.size.width < 1100 ? 344 : 460)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .surfaceCard()
             }
-            .frame(maxWidth: 680)
-            .padding(24)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
         }
         .confirmationDialog("Désinstaller le service VPN ?", isPresented: $confirmUninstall.value) {
             Button("Désinstaller", role: .destructive) { model.uninstall() }
@@ -205,6 +182,8 @@ struct SettingsPage: View {
             Text("Les serveurs absents de la sauvegarde seront retirés. Le VPN en cours n'est pas touché tant que vous n'appliquez pas.")
         }
         .onAppear { loginItem.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)) { _ in changes.value += 1 }
         // Au retour des Réglages Système, où ce choix peut aussi être changé
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginItem.refresh()

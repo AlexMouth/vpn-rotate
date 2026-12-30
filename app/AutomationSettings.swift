@@ -11,13 +11,13 @@ struct ScheduleCard: View {
     @AppStorage(NightSchedule.minutesKey) private var minutes = 0
 
     var body: some View {
-        SettingsCard(symbol: "moon.stars.fill", color: .indigo, title: "Horaires",
+        SettingsCard(symbol: "moon.stars.fill", title: "Horaires",
                      subtitle: "Un autre rythme sur une plage horaire, par exemple la nuit.") {
             Toggle(isOn: $on) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Rythme différent sur une plage horaire")
                     Text(on ? summary : String(localized: "Désactivé : la même fréquence toute la journée."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -38,10 +38,10 @@ struct ScheduleCard: View {
                                 if value == 0 {
                                     Image(systemName: "pause.fill").font(.system(size: 18, weight: .semibold))
                                         .frame(height: 26)
-                                    Text("aucun changement").font(.caption).foregroundStyle(.secondary)
+                                    Text("aucun changement").font(.system(size: 12)).foregroundStyle(Theme.dim)
                                 } else {
                                     Text("\(value / 60)").font(.system(size: 22, weight: .semibold, design: .rounded))
-                                    Text(value == 60 ? "heure" : "heures").font(.caption).foregroundStyle(.secondary)
+                                    Text(value == 60 ? "heure" : "heures").font(.system(size: 12)).foregroundStyle(Theme.dim)
                                 }
                             }
                             .padding(.vertical, 10)
@@ -52,7 +52,7 @@ struct ScheduleCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 if start == end {
                     Label("Choisissez deux heures différentes.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.orange)
+                        .font(.callout).foregroundStyle(Theme.exposed)
                 }
             }
         }
@@ -84,13 +84,13 @@ struct WiFiCard: View {
     @StateObject private var typed = Box("")
 
     var body: some View {
-        SettingsCard(symbol: "wifi", color: .cyan, title: "Réseaux Wi-Fi",
+        SettingsCard(symbol: "wifi", title: "Réseaux Wi-Fi",
                      subtitle: "Arrêter le VPN chez vous, le démarrer ailleurs. Un réseau par câble ne change rien.") {
             Toggle(isOn: $on) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Suivre le réseau Wi-Fi")
                     Text("Agit quand vous changez de Wi-Fi, tant que VPN Rotate est ouverte.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -100,7 +100,7 @@ struct WiFiCard: View {
                 if !location.allowed && WiFi.currentName() == nil {
                     Divider()
                     HStack(spacing: 8) {
-                        Image(systemName: "location.fill").foregroundStyle(.orange)
+                        Image(systemName: "location.fill").foregroundStyle(Theme.exposed)
                         Text(location.denied
                              ? "macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation. Autorisez VPN Rotate dans Confidentialité › Service de localisation."
                              : "macOS ne donne le nom du Wi-Fi qu'avec l'accès à la localisation. VPN Rotate ne lit jamais votre position.")
@@ -122,7 +122,7 @@ struct WiFiCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Démarrer le VPN sur les autres réseaux")
                         Text("Sur un Wi-Fi qui n'est pas dans la liste, avec les serveurs choisis.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     }
                 }
                 .toggleStyle(.setting)
@@ -130,16 +130,16 @@ struct WiFiCard: View {
                 Divider()
                 Text("Réseaux de confiance (VPN arrêté)").font(.subheadline.weight(.semibold))
                 if trusted.value.isEmpty {
-                    Text("Aucun pour l'instant.").font(.callout).foregroundStyle(.secondary)
+                    Text("Aucun pour l'instant.").font(.callout).foregroundStyle(Theme.dim)
                 }
                 ForEach(trusted.value, id: \.self) { name in
                     HStack {
-                        Image(systemName: name == current.value ? "wifi" : "house.fill").foregroundStyle(.secondary)
+                        Image(systemName: name == current.value ? "wifi" : "house.fill").foregroundStyle(Theme.dim)
                         Text(name)
-                        if name == current.value { Text("actuel").font(.caption).foregroundStyle(.secondary) }
+                        if name == current.value { Text("actuel").font(.system(size: 12)).foregroundStyle(Theme.dim) }
                         Spacer()
                         Button { save(trusted.value.filter { $0 != name }) } label: {
-                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                            Image(systemName: "minus.circle.fill").foregroundStyle(Theme.dim)
                         }
                         .buttonStyle(.plain).help("Retirer ce réseau")
                     }
@@ -184,7 +184,7 @@ struct LeakCard: View {
     @AppStorage(LeakWatch.key) private var auto = true
 
     var body: some View {
-        SettingsCard(symbol: "checkmark.shield.fill", color: .green, title: "Vérifier les fuites",
+        SettingsCard(symbol: "checkmark.shield.fill", title: "Vérifier les fuites",
                      subtitle: "Adresse visible, serveurs DNS, IPv6 et blocage, vérifiés sur ce Mac. Le test DNS par Internet, lui, passe par le service bash.ws, seulement quand vous cliquez dessus.") {
             HStack {
                 Button {
@@ -202,10 +202,11 @@ struct LeakCard: View {
                 .disabled(model.checkingLeaks)
                 .help("Demande quelques noms inventés au service bash.ws, qui dit quels serveurs DNS sont venus les chercher. Fuite si l'un d'eux appartient à votre opérateur habituel.")
                 if model.checkingLeaks { ProgressView().controlSize(.small) }
-                Spacer()
-                Toggle("Après chaque changement de serveur", isOn: $auto)
-                    .toggleStyle(.switch).controlSize(.small)
-                    .help("Vérifie tout seul à chaque nouveau serveur et vous prévient seulement en cas de problème.")
+            }
+            Divider()
+            Toggle(isOn: $auto) {
+                Text("Après chaque changement de serveur")
+                Text("Vérifie tout seul à chaque nouveau serveur et vous prévient seulement en cas de problème.")
             }
             if let report = model.leakReport {
                 Divider()
@@ -213,11 +214,11 @@ struct LeakCard: View {
                       : report.problems == 1 ? "1 problème détecté." : "\(report.problems) problèmes détectés.",
                       systemImage: report.problems == 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(report.problems == 0 ? .green : .orange)
+                    .foregroundStyle(report.problems == 0 ? Theme.connectedLine : Theme.exposed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .trailing) {
                         Text(report.date.formatted(date: .omitted, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     }
                 LeakItemsList(items: report.items)
             }
@@ -234,10 +235,10 @@ struct LeakItemsList: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: item.ok == true ? "checkmark.circle.fill"
                       : item.ok == false ? "exclamationmark.triangle.fill" : "info.circle.fill")
-                    .foregroundStyle(item.ok == true ? .green : item.ok == false ? .orange : .secondary)
+                    .foregroundStyle(item.ok == true ? Theme.connectedLine : item.ok == false ? Theme.exposed : Theme.dim)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title).font(.callout.weight(.medium))
-                    Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                    Text(item.detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -295,7 +296,7 @@ struct LeakBadge: View {
                 }
             } else {
                 Label(report.problems == 1 ? "1 problème" : "\(report.problems) problèmes",
-                      systemImage: "exclamationmark.shield.fill").foregroundStyle(.orange)
+                      systemImage: "exclamationmark.shield.fill").foregroundStyle(Theme.exposed)
             }
         } else {
             Label("Vérifier les fuites", systemImage: "shield")
@@ -310,7 +311,7 @@ struct LeakBadge: View {
                          : report.problems == 1 ? "1 problème détecté." : "\(report.problems) problèmes détectés.")
                         .font(.headline)
                     Text(report.date.formatted(date: .omitted, time: .shortened))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
                 } else {
                     Text("Vérifier les fuites").font(.headline)
                 }
@@ -325,7 +326,7 @@ struct LeakBadge: View {
                 LeakItemsList(items: report.items)
             }
             Text("Vérifié sur ce Mac. Seul le test DNS par Internet passe par le service bash.ws.")
-                .font(.caption).foregroundStyle(.tertiary)
+                .font(.system(size: 12)).foregroundStyle(Theme.dim)
         }
         .padding(16)
         .frame(width: 360)
@@ -347,14 +348,14 @@ struct ShortcutsCard: View {
     ]
 
     var body: some View {
-        SettingsCard(symbol: "square.stack.3d.up.fill", color: .pink, title: "Raccourcis",
+        SettingsCard(symbol: "square.stack.3d.up.fill", title: "Raccourcis",
                      subtitle: "Dans l'app Raccourcis, ajoutez l'action « Exécuter un script AppleScript » et collez une de ces lignes. VPN Rotate doit être ouverte.") {
             ForEach(examples, id: \.1) { title, command in
                 let script = "tell application \"VPN Rotate\" to \(command)"
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.callout.weight(.medium))
-                        Text(script).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(script).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.dim)
                             .textSelection(.enabled)
                     }
                     Spacer()
@@ -367,7 +368,7 @@ struct ShortcutsCard: View {
                 if command != examples.last?.1 { Divider() }
             }
             Text("« État du VPN », « Vérifier les fuites », « Se connecter en Suisse » et « Mesurer le débit » renvoient un texte, à afficher ou à envoyer avec l'action suivante. Remplacez « Suisse » par le pays voulu, en français, en anglais ou en code (CH).")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

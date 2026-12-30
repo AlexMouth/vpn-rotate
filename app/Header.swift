@@ -10,6 +10,10 @@ final class Navigation: ObservableObject {
     /// Filtres de la page Serveurs, gardés d'une page à l'autre
     @Published var filters = ServerFilters()
 
+    /// Réglage ouvert en entier à gauche de la page Réglages, et recherche dans « Avancé »
+    @Published var setting: SettingsItem?
+    @Published var settingSearch = ""
+
     func searchCountry() {
         page = .servers
         searchWanted = true
@@ -61,7 +65,7 @@ struct AppContent: View {
         case .home: EmptyView()
         case .servers: ServersView(navigation: navigation, preview: preview, add: add)
         case .activity: ActivityPage(navigation: navigation)
-        case .settings: SettingsPage()
+        case .settings: SettingsPage(navigation: navigation)
         }
     }
 }

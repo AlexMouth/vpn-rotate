@@ -656,8 +656,8 @@ private struct MapLayer: View, Equatable {
                     c.stroke(highlighted, with: .color(dark ? Theme.connectedLine : Theme.connected), lineWidth: 1.5 / s)
                 }
                 if let previewed, previewed.boundingRect.intersects(visible) {
-                    c.fill(previewed, with: .color(Color.accentColor.opacity(0.35)))
-                    c.stroke(previewed, with: .color(Color.accentColor), lineWidth: 1.5 / s)
+                    c.fill(previewed, with: .color(Theme.accent.opacity(0.35)))
+                    c.stroke(previewed, with: .color(Theme.accent), lineWidth: 1.5 / s)
                 }
             }
             // Un trajet peut déborder de sa copie du monde

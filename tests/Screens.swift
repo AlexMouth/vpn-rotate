@@ -194,8 +194,11 @@ enum Screens {
     // MARK: - Écrans
 
     /// La fenêtre entière, comme dans l'application
-    static func home(_ page: Page = .home, filters: ServerFilters = ServerFilters()) -> AnyView {
+    static func home(_ page: Page = .home, filters: ServerFilters = ServerFilters(),
+                     setting: SettingsItem? = nil, search: String = "") -> AnyView {
         let navigation = Navigation()
+        navigation.setting = setting
+        navigation.settingSearch = search
         navigation.filters = filters
         navigation.page = page
         return AnyView(AppContent(navigation: navigation, preview: MapPreview(), add: {}))
@@ -212,7 +215,7 @@ enum Screens {
     }
 
     static func settings(_ tab: SettingsTab) -> (Model) -> Void {
-        { _ in UserDefaults.standard.set(tab.rawValue, forKey: "settingsTab") }
+        { _ in UserDefaults.standard.set(tab.rawValue, forKey: "settingsGroup") }
     }
 
     static var screens: [Screen] {
@@ -255,11 +258,23 @@ enum Screens {
             Screen(name: "bienvenue", size: CGSize(width: 620, height: 620), prepare: empty) { _ in AnyView(WelcomeView(close: {})) },
             Screen(name: "activite", size: large) { _ in home(.activity) },
             Screen(name: "activite-petite", size: minimum) { _ in home(.activity) },
-            Screen(name: "activite-longue", size: CGSize(width: 1280, height: 3700)) { _ in home(.activity) },
-            Screen(name: "activite-sombre", size: CGSize(width: 1280, height: 3700), dark: true) { _ in home(.activity) },
+            Screen(name: "activite-etroite", size: CGSize(width: 900, height: 4100)) { _ in home(.activity) },
+            Screen(name: "activite-longue", size: CGSize(width: 1280, height: 4000)) { _ in home(.activity) },
+            Screen(name: "activite-sombre", size: CGSize(width: 1280, height: 4000), dark: true) { _ in home(.activity) },
         ]
-        for tab in SettingsTab.allCases {
-            list.append(Screen(name: "reglages-\(tab)", size: CGSize(width: 1000, height: 2000), prepare: settings(tab)) { _ in home(.settings) })
+        let essentials = ["L'essentiel", "Avancé", "Vérifié dans le pare-feu du Mac"]
+        list += [
+            Screen(name: "reglages", size: large, texts: essentials, prepare: settings(.rotation)) { _ in home(.settings) },
+            Screen(name: "reglages-petite", size: minimum, texts: ["L'essentiel", "Avancé"], prepare: settings(.rotation)) { _ in home(.settings) },
+            Screen(name: "reglages-sombre", size: large, dark: true, texts: essentials, prepare: settings(.app)) { _ in home(.settings) },
+            Screen(name: "reglages-recherche", size: large, texts: ["Ordre des serveurs"], prepare: settings(.app)) { _ in home(.settings, search: "serveurs") },
+            Screen(name: "reglages-introuvable", size: minimum, dark: true, prepare: settings(.app)) { _ in home(.settings, search: "zzz") },
+            Screen(name: "reglages-arret", size: large, texts: ["Agira quand le VPN tournera"], prepare: { stop($0); settings(.security)($0) }) { _ in home(.settings) },
+        ]
+        // Chaque réglage ouvert en entier, à la plus petite largeur
+        for item in SettingsItem.allCases {
+            list.append(Screen(name: "option-\(item)", size: CGSize(width: 900, height: 900), texts: [item.rawValue],
+                               prepare: settings(item.tab)) { _ in home(.settings, setting: item) })
         }
         return list
     }
@@ -365,6 +380,7 @@ enum Screens {
         model.library = library
         model.applied = library.service
         model.installed = true
+        model.blockState = BlockState(file: "ok \(Int(Date().timeIntervalSince1970))")
         model.hasWireGuard = true
         model.statsEnabled = true
         model.scriptsOutdated = false

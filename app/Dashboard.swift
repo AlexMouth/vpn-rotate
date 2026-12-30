@@ -196,7 +196,7 @@ struct ServerDot: View {
 
     var body: some View {
         Circle()
-            .fill(hovered ? Color.accentColor : .white)
+            .fill(hovered ? Theme.accent : .white)
             .frame(width: hovered ? 14 : 9, height: hovered ? 14 : 9)
             .overlay(Circle().strokeBorder(.black.opacity(0.35), lineWidth: 1.5))
             .shadow(color: .black.opacity(0.4), radius: 3)
