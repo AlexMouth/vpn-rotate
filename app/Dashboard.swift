@@ -54,9 +54,10 @@ struct DashboardView: View {
             selection.value = numbers[next.map { $0 < 0 ? numbers.count - 1 : $0 } ?? numbers.count - 1]
         }
         let home = home, coordinate = coordinate
+        // Couleur du texte : le trait passe sur le pays connecté, déjà vert, et sur la mer
         let link = home.flatMap { home in coordinate.map { [home, $0] } }
         let lines = showCircuit ? circuitMap.lines
-            : link.map { [MapLine(id: "home", points: $0, color: Theme.connectedLine, width: 3, dash: [2, 8])] } ?? []
+            : link.map { [MapLine(id: "home", points: $0, color: Theme.text, width: 3, dash: [2, 8])] } ?? []
         let canRecenter = showCircuit || coordinate != nil
         return WorldMap(controller: map, highlight: connectedCountry, preview: preview.country, lines: lines,
                         heat: showCircuit ? [:] : heat,
@@ -119,22 +120,38 @@ struct DashboardView: View {
 
     /// Les pays où le VPN est le plus passé cette semaine
     @ViewBuilder private var heatLegend: some View {
-        let top = model.countryWeek.filter { $0.value >= 60 }.sorted { $0.value > $1.value }.prefix(3)
+        let top = model.countryWeek.filter { $0.value >= 60 }
+            .sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(3)
         if !top.isEmpty {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 3).fill(heatColor.opacity(heatOpacity(0.5)))
-                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(heatColor, lineWidth: 1))
-                    .frame(width: 12, height: 12)
-                ForEach(Array(top), id: \.key) { code, seconds in
-                    Text(verbatim: "\(flag(code)) \(hoursText(seconds))")
-                        .help(countryName(code))
-                }
+            // Les noms des pays quand la place le permet, sinon les silhouettes seules
+            ViewThatFits(in: .horizontal) {
+                heatLegend(Array(top), named: true)
+                heatLegend(Array(top), named: false)
+                heatLegend(Array(top.prefix(1)), named: false)
             }
-            .font(.caption.monospacedDigit())
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .surfaceCard(10)
-            .help(Text("Temps passé dans chaque pays ces 7 derniers jours"))
         }
+    }
+
+    private func heatLegend(_ top: [(key: String, value: Double)], named: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text("Temps sur 7 jours").foregroundStyle(Theme.dim)
+                .help(Text("Temps passé dans chaque pays ces 7 derniers jours"))
+            ForEach(top, id: \.key) { code, seconds in
+                HStack(spacing: 4) {
+                    // La teinte des pays visités sur la carte
+                    CountryIcon(code: code, size: 16, color: heatColor)
+                    if named { Text(verbatim: countryName(code)) }
+                    Text(verbatim: hoursText(seconds)).fontWeight(.semibold)
+                }
+                .help(countryName(code))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(countryName(code)) \(hoursText(seconds))"))
+            }
+        }
+        .font(.caption.monospacedDigit())
+        .lineLimit(1).fixedSize()
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .surfaceCard(10)
     }
 
     private func hoursText(_ seconds: Double) -> String { timeSpentText(seconds) }

@@ -15,6 +15,33 @@ func duration(_ seconds: Double) -> String {
     return seconds > 0 ? "< 1 min" : "0 min"
 }
 
+/// Temps total, sur le VPN et sans VPN, arrondis ensemble : les deux parts affichées font toujours le total.
+/// Le temps protégé n'est jamais arrondi vers le haut, et une courte période sans VPN reste écrite en minutes.
+struct TimeSplit {
+    let total: String, connected: String, stopped: String
+
+    init(total seconds: Double, stopped outside: Double) {
+        // Moins d'une seconde : un reste de calcul, pas une vraie période
+        let off = outside < 1 ? 0 : seconds - outside < 1 ? seconds : outside
+        let on = seconds - off
+        let smaller = min(on, off)
+        // En heures, plus simples à comparer que des jours ; en minutes dès qu'une des parts est courte
+        let inHours = seconds >= 2 * 3600 && (smaller == 0 || smaller >= 2 * 3600)
+        let unit: Double = inHours ? 3600 : 60
+        let all = Int(seconds / unit), protected = Int(on / unit)
+        func text(_ count: Int, _ real: Double) -> String {
+            if count == 0 { return duration(min(real, 59)) }
+            let minutes = inHours ? count * 60 : count
+            if minutes < 60 { return "\(minutes) min" }
+            let hours = "\((minutes / 60).formatted(.number.locale(french)))\u{00A0}h"
+            return minutes % 60 == 0 ? hours : "\(hours) \(String(format: "%02d", minutes % 60)) min"
+        }
+        total = text(all, seconds)
+        connected = text(protected, on)
+        stopped = text(all - protected, off)
+    }
+}
+
 let receivedColor = Theme.accent
 let sentColor = Theme.dim
 /// Le vert du VPN connecté : tout le temps passé sur le VPN
@@ -409,16 +436,16 @@ struct StatsPage: View {
     /// L'essentiel de la période affichée, en grand, puis la comparaison quand elle est juste
     private func summary(_ report: Report, _ previous: Report?) -> some View {
         let span = period.value.span
-        let connected = report.total.seconds - (report.servers[offlineID]?.seconds ?? 0)
+        let time = split(report)
         let title: String
         var details: String?
         if report.total.isEmpty {
             title = String(localized: "Aucune activité sur ces \(span)")
         } else {
             title = switch coverage.value {
-            case .all: String(localized: "Sur ces \(span), vous avez été protégé \(hours(connected)) sur \(hours(report.total.seconds))")
-            case .vpn: String(localized: "Sur ces \(span), vous avez été protégé \(hours(connected))")
-            case .offline: String(localized: "Sur ces \(span), vous avez passé \(hours(report.total.seconds)) sans VPN")
+            case .all: String(localized: "Sur ces \(span), vous avez été protégé \(time.connected) sur \(time.total)")
+            case .vpn: String(localized: "Sur ces \(span), vous avez été protégé \(time.connected)")
+            case .offline: String(localized: "Sur ces \(span), vous avez passé \(time.total) sans VPN")
             }
             if let change = change(report, previous, { Double($0.bytes) }) {
                 let percent = abs(change).formatted(.percent.precision(.fractionLength(0)).locale(french))
@@ -441,9 +468,9 @@ struct StatsPage: View {
         .textSelection(.enabled)
     }
 
-    /// En heures dans la grande phrase, plus simple à comparer que des jours ; jamais arrondi vers le haut
-    private func hours(_ seconds: Double) -> String {
-        seconds < 2 * 3600 ? duration(seconds) : "\(Int(seconds / 3600).formatted(.number.locale(french)))\u{00A0}h"
+    /// Les mêmes nombres dans la grande phrase et dans la légende du graphique
+    private func split(_ report: Report) -> TimeSplit {
+        TimeSplit(total: report.total.seconds, stopped: report.servers[offlineID]?.seconds ?? 0)
     }
 
     /// Trois repères sous les graphiques
@@ -480,7 +507,8 @@ struct StatsPage: View {
             guard let name = names[id], let code = countryCode(in: name)?.uppercased() else { continue }
             totals[code, default: 0] += usage.seconds
         }
-        return totals.filter { $0.value > 0 }.max { $0.value < $1.value }?.key
+        // À égalité, toujours le même pays
+        return totals.filter { $0.value > 0 }.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
     }
 
     /// Écart avec la période d'avant (0,12 = 12 % de plus), s'il y a de quoi comparer
@@ -638,13 +666,24 @@ struct StatsPage: View {
                          uniquingKeysWith: { first, _ in first })
         let on = String(localized: "VPN connecté")
         let off = String(localized: "VPN arrêté")
-        let stopped = min(report.total.seconds, outside.values.reduce(0, +))
+        let time = split(report)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text("\(coverage.value.timeTitle) par \(period.value.unit)").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                if coverage.value != .offline { legend(on, timeColor, hours(report.total.seconds - stopped)) }
-                if coverage.value != .vpn { legend(off, offlineColor, hours(stopped)) }
+            let title = Text("\(coverage.value.timeTitle) par \(period.value.unit)").font(.system(size: 15, weight: .semibold))
+            let legends = HStack(spacing: 8) {
+                if coverage.value != .offline { legend(on, timeColor, time.connected) }
+                if coverage.value != .vpn { legend(off, offlineColor, time.stopped) }
+            }
+            // Légende sous le titre quand les durées en minutes ne tiennent pas à côté
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title.fixedSize()
+                    Spacer()
+                    legends.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    title
+                    legends.padding(.leading, -8)
+                }
             }
             Chart {
                 ForEach(report.buckets) { bucket in

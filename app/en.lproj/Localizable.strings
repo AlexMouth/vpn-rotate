@@ -676,6 +676,10 @@
 "Retirer %lld doublons" = "Remove %lld duplicates";
 "Retirer les doublons…" = "Remove duplicates…";
 "Retirer les serveurs en double ?" = "Remove duplicate servers?";
+"Le VPN se met en place." = "The VPN is being set up.";
+"Encore un instant." = "Just a moment.";
+"Position inconnue pour l'instant." = "Position unknown for now.";
+"Temps sur 7 jours" = "Time over 7 days";
 "Temps passé dans chaque pays ces 7 derniers jours" = "Time spent in each country over the last 7 days";
 "Un exemplaire de chaque serveur est gardé (le favori, sinon celui qui est dans la rotation). Vous pourrez annuler pendant 5 minutes. Vos fichiers d'origine ne sont pas touchés." = "One copy of each server is kept (the favorite, otherwise the one in the rotation). You can undo this for 5 minutes. Your original files are not touched.";
 "%lld serveurs en double" = "%lld duplicate servers";

@@ -42,5 +42,12 @@ for source in sorted(app.glob("*.swift")):
         count += 1
         if key not in known and "verbatim" not in match.group():
             problems.append(f"sans traduction : {source.name}:{text.count(chr(10), 0, match.start()) + 1} {key}")
+    # Text(condition ? "un texte" : "un autre") : les deux textes, quand ils sont simples
+    for match in re.finditer(r'\b(?:Text|Button|Label|Toggle)\([^"\n]*\? "((?:[^"\\]|\\.)*)" : "((?:[^"\\]|\\.)*)"', text):
+        for key in match.groups():
+            if "verbatim" in match.group() or "\\(" in key or not re.search(r"[^\W\d_]{2}", key): continue
+            count += 1
+            if key not in known:
+                problems.append(f"sans traduction : {source.name}:{text.count(chr(10), 0, match.start()) + 1} {key}")
 print("\n".join(problems) or f"  ok     {count} textes traduits")
 sys.exit(bool(problems))

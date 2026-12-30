@@ -258,6 +258,7 @@ enum Screens {
             Screen(name: "bienvenue", size: CGSize(width: 620, height: 620), prepare: empty) { _ in AnyView(WelcomeView(close: {})) },
             Screen(name: "activite", size: large) { _ in home(.activity) },
             Screen(name: "activite-petite", size: minimum) { _ in home(.activity) },
+            Screen(name: "activite-minutes", size: minimum, prepare: shortlyStopped) { _ in home(.activity) },
             Screen(name: "activite-etroite", size: CGSize(width: 900, height: 4100)) { _ in home(.activity) },
             Screen(name: "activite-longue", size: CGSize(width: 1280, height: 4000)) { _ in home(.activity) },
             Screen(name: "activite-sombre", size: CGSize(width: 1280, height: 4000), dark: true) { _ in home(.activity) },
@@ -319,6 +320,11 @@ enum Screens {
             LeakItem(title: String(localized: "Adresse publique"), detail: String(localized: "Adresse IP indisponible"), ok: nil),
             LeakItem(title: String(localized: "Serveurs DNS"), detail: "192.168.1.1", ok: false),
         ])
+    }
+
+    /// Une seule courte période sans VPN : les durées s'écrivent alors en minutes, plus longues à afficher
+    static func shortlyStopped(_ model: Model) {
+        model.offline = Array(model.offline.prefix(3))
     }
 
     static func searching(_ model: Model) {

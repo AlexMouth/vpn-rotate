@@ -103,6 +103,40 @@ struct AppTests {
             check("aucun brouillon oublié", try fm.contentsOfDirectory(atPath: store.backupFolder.path).allSatisfy { !$0.hasPrefix(".") })
         }
 
+        print("Temps protégé et temps sans VPN")
+        do {
+            let hour = 3600.0
+            func texts(_ total: Double, _ stopped: Double) -> [String] {
+                let time = TimeSplit(total: total, stopped: stopped)
+                return [time.connected, time.stopped, time.total].map { $0.replacingOccurrences(of: "\u{00A0}", with: " ") }
+            }
+            /// Minutes lues dans le texte affiché
+            func minutes(_ text: String) -> Int {
+                if text.hasPrefix("<") { return 0 }
+                let digits = text.components(separatedBy: CharacterSet.decimalDigits.inverted).filter { !$0.isEmpty }
+                guard text.contains("h") else { return Int(digits.joined()) ?? -1 }
+                let short = text.hasSuffix("min") ? Int(digits.last ?? "") ?? -1 : 0
+                return (Int((text.hasSuffix("min") ? Array(digits.dropLast()) : digits).joined()) ?? -1) * 60 + short
+            }
+            check("333,3 h et 2,8 h : 333 + 3 = 336", texts(336.1 * hour, 2.8 * hour) == ["333 h", "3 h", "336 h"])
+            check("courte période sans VPN : en minutes", texts(336 * hour, 95 * 60) == ["334 h 25 min", "1 h 35 min", "336 h"])
+            check("quelques secondes sans VPN : jamais « 0 »", texts(600.5, 20) == ["9 min", "1 min", "10 min"]
+                  && texts(650, 20) == ["10 min", "< 1 min", "10 min"])
+            check("toujours ou jamais protégé", texts(48 * hour, 0) == ["48 h", "0 min", "48 h"]
+                  && texts(48 * hour, 48 * hour) == ["0 min", "48 h", "48 h"])
+            check("reste de calcul ignoré", texts(48 * hour, 0.000001) == ["48 h", "0 min", "48 h"])
+            var exact = true, honest = true
+            for total in stride(from: 60.0, through: 2000 * hour, by: 9973) {
+                for share in [0, 0.0001, 0.003, 0.01, 0.2, 0.5, 0.99, 0.9999, 1] {
+                    let shown = texts(total, total * share), on = minutes(shown[0]), off = minutes(shown[1])
+                    if on + off != minutes(shown[2]) { exact = false }
+                    if Double(on) * 60 > total * (1 - share) + 1 || (total * share >= 1 && shown[1] == "0 min") { honest = false }
+                }
+            }
+            check("les deux parts font toujours le total affiché", exact)
+            check("protection jamais exagérée, période sans VPN jamais cachée", honest)
+        }
+
         print("Données perdues")
         do {
             check("part perdue", Pinger.lossShare(sent: 100, received: 95) == 0.05 && Pinger.lossShare(sent: 100, received: 100) == 0)
