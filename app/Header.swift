@@ -5,12 +5,14 @@ import SwiftUI
 /// Page affichée, et demandes de recherche venues du bandeau ou de la barre des menus
 final class Navigation: ObservableObject {
     @Published var page = Page.home
-    /// Augmente à chaque ⌘K : la page Serveurs place alors le curseur dans sa recherche
-    @Published var searches = 0
+    /// Demandé par ⌘K : la page Serveurs place alors le curseur dans sa recherche
+    @Published var searchWanted = false
+    /// Filtres de la page Serveurs, gardés d'une page à l'autre
+    @Published var filters = ServerFilters()
 
     func searchCountry() {
         page = .servers
-        searches += 1
+        searchWanted = true
     }
 }
 
@@ -33,19 +35,23 @@ struct AppContent: View {
             if navigation.page == .home {
                 HomePage(navigation: navigation, preview: preview)
             } else {
-                page
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Les bandeaux poussent la page au lieu de la couvrir
+                VStack(spacing: 0) {
+                    Banners().padding(.horizontal, 16)
+                    page.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                     .padding(.top, HeaderSize.height)
                     .ignoresSafeArea(edges: .top)
             }
             HeaderBar(navigation: navigation).ignoresSafeArea(edges: .top)
-            Banners()
-                .padding(.top, HeaderSize.height + 10)
-                .padding(.leading, 20)
-                // À côté du zoom de la carte, jamais dessus
-                .padding(.trailing, navigation.page == .home ? 58 : 20)
-                .padding(.leading, navigation.page == .home ? PanelWidth.state + PanelWidth.margin : 0)
-                .ignoresSafeArea(edges: .top)
+            if navigation.page == .home {
+                // À côté du panneau d'état et du zoom de la carte, jamais dessus
+                Banners()
+                    .padding(.top, HeaderSize.height)
+                    .padding(.leading, PanelWidth.state + PanelWidth.margin + 20)
+                    .padding(.trailing, 58)
+                    .ignoresSafeArea(edges: .top)
+            }
         }
         .foregroundStyle(Theme.text)
     }
@@ -53,7 +59,7 @@ struct AppContent: View {
     @ViewBuilder private var page: some View {
         switch navigation.page {
         case .home: EmptyView()
-        case .servers: ServersView(preview: preview, add: add, close: { navigation.page = .home })
+        case .servers: ServersView(navigation: navigation, preview: preview, add: add)
         case .activity: ActivityPage(navigation: navigation)
         case .settings: SettingsPage()
         }
@@ -76,7 +82,11 @@ struct HeaderBar: View {
                 search
             }
             .padding(.leading, HeaderSize.trafficLights).padding(.trailing, 14)
-            tabs
+            // Centrés, sauf en petite fenêtre : décalés pour laisser sa place à l'état
+            GeometryReader { space in
+                tabs.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .offset(x: space.size.width < 1060 ? 30 : 0)
+            }
         }
         .frame(height: HeaderSize.height)
         .background { if !home { look.fill } }
@@ -96,7 +106,7 @@ struct HeaderBar: View {
         }
         .foregroundStyle(look.ink)
         // Jamais sous les onglets, centrés
-        .frame(maxWidth: 250, alignment: .leading)
+        .frame(maxWidth: 240, alignment: .leading)
     }
 
     @ViewBuilder private var stateButton: some View {
@@ -121,7 +131,7 @@ struct HeaderBar: View {
                     Text(item.label)
                         .font(.system(size: 14, weight: active ? .semibold : .medium))
                         .foregroundStyle(active ? Theme.text : Theme.dim)
-                        .padding(.horizontal, 13)
+                        .padding(.horizontal, 12)
                         .frame(height: 34)
                         .background(active ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .contentShape(Rectangle())

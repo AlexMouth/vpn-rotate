@@ -147,25 +147,7 @@ struct DashboardView: View {
 
     /// Cadre tous les pays des serveurs
     private var serversRegion: MapRegion? {
-        let points = serverCountries.compactMap(countryCoordinate)
-        guard let south = points.map(\.latitude).min(), let north = points.map(\.latitude).max()
-        else { return nil }
-        // Le monde fait le tour : on coupe là où l'écart entre deux pays est le plus grand
-        // (souvent le Pacifique), pour garder la zone la plus étroite
-        let longitudes = points.map(\.longitude).sorted()
-        var west = longitudes[0], span = longitudes[longitudes.count - 1] - longitudes[0]
-        for i in 1..<max(1, longitudes.count) where 360 - (longitudes[i] - longitudes[i - 1]) < span {
-            span = 360 - (longitudes[i] - longitudes[i - 1])
-            west = longitudes[i]
-        }
-        var center = west + span / 2
-        if center > 180 { center -= 360 }
-        return MapRegion(
-            center: CLLocationCoordinate2D(latitude: max(-65, min(65, (south + north) / 2)),
-                                           longitude: center),
-            // Marge fixe en plus : les pays du bord ne collent pas au panneau
-            latitudeDelta: min(130, max(24, (north - south) * 1.5 + 16)),
-            longitudeDelta: min(340, max(36, span * 1.3 + 24)))
+        MapRegion(countries: serverCountries)
     }
 
     // MARK: Carte

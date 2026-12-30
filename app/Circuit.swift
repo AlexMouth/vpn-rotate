@@ -22,6 +22,19 @@ func route(in name: String) -> (entry: String?, exit: String?) {
     return found
 }
 
+/// Début des noms de NordVPN : « fr1146-nordvpn », « uk2045.nordvpn.com », « nl1309 »
+private let shortName = try! NSRegularExpression(pattern: "^([a-z]{2})([0-9]{1,5})(?![A-Za-z0-9])")
+
+/// Pays en minuscules collé à un numéro. Sans « nord » dans le nom, il faut au moins 3 chiffres :
+/// « no1 » ou « is3 » peuvent vouloir dire autre chose.
+private func shortCountry(in name: String) -> String? {
+    guard let match = shortName.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+          let letters = Range(match.range(at: 1), in: name),
+          match.range(at: 2).length >= 3 || name.localizedCaseInsensitiveContains("nord") else { return nil }
+    let code = name[letters] == "uk" ? "GB" : name[letters].uppercased()
+    return regionCodes.contains(code) ? code : nil
+}
+
 private func findRoute(in name: String) -> (entry: String?, exit: String?) {
     func code(_ text: Substring) -> String? {
         let code = text == "UK" ? "GB" : String(text)
@@ -32,6 +45,7 @@ private func findRoute(in name: String) -> (entry: String?, exit: String?) {
        let exit = code(name[range].suffix(2)) {
         return (String(name[range].prefix(2)), exit)
     }
+    if let country = shortCountry(in: name) { return (nil, country) }
     let first = name.split(whereSeparator: { !$0.isLetter })
         .filter { $0.count == 2 && $0.allSatisfy(\.isUppercase) }
         .lazy.compactMap(code).first

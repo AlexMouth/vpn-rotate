@@ -80,30 +80,30 @@ struct ServerGroups {
     /// Pays de chaque serveur ("" : inconnu)
     let places: [UUID: String]
     /// Listes de l'utilisateur
-    var lists: [ServerList] = []
+    var lists: [ServerList]
 
-    /// `frozen` : pays à garder pour ces serveurs, même si leur nom vient de changer
-    init(_ servers: [Server], frozen: [UUID: String] = [:]) {
+    init(_ servers: [Server], lists: [ServerList] = []) {
         self.servers = servers
-        places = Dictionary(servers.map { ($0.id, frozen[$0.id] ?? countryCode(in: $0.name) ?? "") },
+        self.lists = lists
+        places = Dictionary(servers.map { ($0.id, countryCode(in: $0.name) ?? "") },
                             uniquingKeysWith: { first, _ in first })
     }
 
-    func members(_ group: ServerGroup) -> [Server] {
-        servers.filter { server in
-            let place = places[server.id] ?? ""
-            return switch group {
-            case .all: true
-            case .favorites: server.favorite
-            case .continent(""): place.isEmpty || continentCode(place) == nil
-            case .continent(let code): !place.isEmpty && continentCode(place) == code
-            case .country(let code): !place.isEmpty && place == code
-            case .unknown: place.isEmpty
-            case .provider(let name): (server.provider ?? "") == name
-            case .kind(let kind): server.kindList.contains(kind)
-            case .kinds(let kinds): server.kindList == kinds
-            case .list(let id, _): lists.first { $0.id == id }?.servers.contains(server.id) ?? false
-            }
+    func members(_ group: ServerGroup) -> [Server] { servers.filter { contains($0, group) } }
+
+    func contains(_ server: Server, _ group: ServerGroup) -> Bool {
+        let place = places[server.id] ?? ""
+        return switch group {
+        case .all: true
+        case .favorites: server.favorite
+        case .continent(""): place.isEmpty || continentCode(place) == nil
+        case .continent(let code): !place.isEmpty && continentCode(place) == code
+        case .country(let code): !place.isEmpty && place == code
+        case .unknown: place.isEmpty
+        case .provider(let name): (server.provider ?? "") == name
+        case .kind(let kind): server.kindList.contains(kind)
+        case .kinds(let kinds): server.kindList == kinds
+        case .list(let id, _): lists.first { $0.id == id }?.servers.contains(server.id) ?? false
         }
     }
 
@@ -158,13 +158,12 @@ struct ServerGroups {
     }
 
     /// Ordre d'affichage. À égalité, l'ordre de la rotation est gardé.
-    /// `names` : noms à garder pendant qu'un nom est modifié, pour que la ligne ne bouge pas
     func sorted(_ list: [Server], by sort: ServerSort, latencies: [UUID: Latency],
-                names: [UUID: String] = [:], scores: [UUID: Double] = [:]) -> [Server] {
+                scores: [UUID: Double] = [:]) -> [Server] {
         guard sort != .rotation else { return list }
         func text(_ server: Server) -> String {
             switch sort {
-            case .name: names[server.id] ?? server.name
+            case .name: server.name
             case .country: places[server.id].flatMap { $0.isEmpty ? nil : countryName($0) } ?? ""
             case .provider: server.provider ?? ""
             default: ""

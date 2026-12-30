@@ -4,12 +4,12 @@ import SwiftUI
 extension ServersView {
     func footer(movable: Bool) -> some View {
         Text(model.library.single
-             ? "Le VPN reste sur le serveur où vous vous connectez. Cliquez sur un nom pour le renommer."
+             ? "Le VPN reste sur le serveur où vous vous connectez."
              : model.pending
              ? "Appliquez les changements pour pouvoir choisir un serveur."
              : movable
-             ? "Glissez les lignes pour changer l'ordre. Cliquez sur un nom pour le renommer."
-             : "\(model.enabledCount) sur \(model.library.servers.count) au total dans la rotation. Pour changer l'ordre, affichez tous les serveurs dans l'ordre de la rotation, sans les regrouper.")
+             ? "Glissez les lignes pour changer l'ordre de la rotation."
+             : "Pour changer l'ordre, affichez tous les serveurs dans l'ordre de la rotation, sans les regrouper.")
             .font(.callout).foregroundStyle(.secondary)
     }
 
@@ -40,27 +40,6 @@ extension ServersView {
 
     /// Ne change que l'affichage, jamais la rotation
     @ViewBuilder var displayChoices: some View {
-        let groups = groups
-        Picker("Afficher", selection: Binding(get: { groups.existing(filter.value) },
-                                              set: { filter.value = $0 })) {
-            Text(ServerGroup.all.title).tag(ServerGroup.all)
-            if groups.hasFavorites { Text(ServerGroup.favorites.title).tag(ServerGroup.favorites) }
-            if !groups.listGroups.isEmpty {
-                Section("Mes listes") { ForEach(groups.listGroups, id: \.self) { Text($0.title).tag($0) } }
-            }
-            if !groups.continents.isEmpty {
-                Section("Continents") { ForEach(groups.continents, id: \.self) { Text($0.title).tag($0) } }
-            }
-            Section("Pays") { ForEach(groups.countries, id: \.self) { Text($0.title).tag($0) } }
-            if groups.providers.count > 1 {
-                Section("Fournisseurs") { ForEach(groups.providers, id: \.self) { Text($0.title).tag($0) } }
-            }
-            if !groups.kinds.isEmpty {
-                Section("Types") { ForEach(groups.kinds, id: \.self) { Text($0.title).tag($0) } }
-            }
-        }
-        .pickerStyle(.inline).labelsHidden()
-        Divider()
         Picker("Trier par", selection: Binding(get: { sort }, set: { sortValue = $0.rawValue })) {
             ForEach(ServerSort.allCases) { Text($0.title).tag($0) }
         }
@@ -70,10 +49,17 @@ extension ServersView {
     }
 
     /// Serveurs de la rotation. Comme les autres réglages, rien ne change avant de les appliquer.
-    @ViewBuilder var rotationChoices: some View {
-        // Pays à jour, même si un nom est en cours de modification
-        var groups = ServerGroups(model.library.servers)
-        let _ = groups.lists = model.serverLists
+    /// `shown` : serveurs affichés, pour les ajouter ou les retirer d'un coup
+    @ViewBuilder func rotationChoices(_ shown: [Server]) -> some View {
+        let groups = groups
+        let enabled = shown.filter(\.enabled).count
+        if shown.count < model.library.servers.count {
+            Button("Ajouter les \(shown.count) serveurs affichés") { model.library.setRotation(shown, .add) }
+                .disabled(enabled == shown.count)
+            Button("Retirer les \(shown.count) serveurs affichés") { model.library.setRotation(shown, .remove) }
+                .disabled(enabled == 0)
+            Divider()
+        }
         Button("Tout cocher") { model.library.setRotation(groups.servers, .only) }
         Button("Tout décocher") { model.library.setRotation([], .only) }
         Section("Mes listes") {
@@ -125,18 +111,18 @@ extension ServersView {
         let action = model.library.single ? String(localized: "Se connecter") : String(localized: "Rester sur ce serveur")
         return HStack(spacing: 12) {
             Image(systemName: "gauge.with.dots.needle.67percent")
-                .font(.title2).foregroundStyle(fastest.isEmpty ? Color.secondary : Color.accentColor)
+                .font(.title2).foregroundStyle(fastest.isEmpty ? Color.secondary : Theme.accent)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.semibold))
                 Text("\(detail) Mesuré à \(date.formatted(date: .omitted, time: .shortened)).")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if fastest.count == 1, let server = fastest.first {
                 if !(model.singleRunning && model.connectedServer == server.id) {
-                    Button(action) { model.connectOnly(server) }.disabled(!canConnect)
+                    Button(action) { model.connectOnly(server) }.buttonStyle(SoftStyle(height: 32)).disabled(!canConnect)
                 }
             } else if !fastest.isEmpty {
                 Menu(model.library.single ? "Se connecter à" : "Rester sur") {
@@ -144,7 +130,7 @@ extension ServersView {
                         Button(server.name) { model.connectOnly(server) }
                     }
                 }
-                .fixedSize().disabled(!canConnect)
+                .menuStyle(.button).buttonStyle(SoftStyle(height: 32)).fixedSize().disabled(!canConnect)
             }
         }
         .padding(.vertical, 6)
@@ -152,33 +138,37 @@ extension ServersView {
 
     func deadBanner(_ count: Int) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "bolt.horizontal.circle").font(.title3).foregroundStyle(.red)
+            Image(systemName: "bolt.horizontal.circle").font(.title3).foregroundStyle(Theme.warm)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(count == 1 ? "1 serveur ne répond plus" : "\(count) serveurs ne répondent plus")
                     .font(.body.weight(.semibold))
                 Text("Aucune connexion réussie depuis au moins deux jours, alors que les autres serveurs répondaient. Leur fichier est peut-être périmé.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button("Sortir de la rotation") { model.benchDeadServers() }
+                .buttonStyle(SoftStyle(height: 32))
                 .help("Ils restent dans la liste : vous pourrez les remettre dans la rotation à tout moment")
         }
+        .padding(.vertical, 6)
     }
 
     func twinsBanner(_ count: Int) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "square.on.square").font(.title3).foregroundStyle(.orange)
+            Image(systemName: "square.on.square").font(.title3).foregroundStyle(Theme.warm)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(count) serveurs en double").font(.body.weight(.semibold))
+                Text(count == 1 ? "1 serveur en double" : "\(count) serveurs en double").font(.body.weight(.semibold))
                 Text("Même clé et même adresse qu'un autre serveur de la liste : ils mènent au même endroit.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             Button("Retirer les doublons…") { confirmTwins.value = true }
+                .buttonStyle(SoftStyle(height: 32))
         }
+        .padding(.vertical, 6)
     }
 }

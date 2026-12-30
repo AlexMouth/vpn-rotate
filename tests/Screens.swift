@@ -194,8 +194,9 @@ enum Screens {
     // MARK: - Écrans
 
     /// La fenêtre entière, comme dans l'application
-    static func home(_ page: Page = .home) -> AnyView {
+    static func home(_ page: Page = .home, filters: ServerFilters = ServerFilters()) -> AnyView {
         let navigation = Navigation()
+        navigation.filters = filters
         navigation.page = page
         return AnyView(AppContent(navigation: navigation, preview: MapPreview(), add: {}))
     }
@@ -244,6 +245,12 @@ enum Screens {
             Screen(name: "serveurs-sombre", size: large, dark: true, texts: ["Se connecter", "Connecté"]) { _ in home(.servers) },
             Screen(name: "serveurs-petite", size: minimum, texts: ["Se connecter", "Connecté"]) { _ in home(.servers) },
             Screen(name: "serveurs-arret", size: large, texts: ["Connecter"], prepare: stop) { _ in home(.servers) },
+            Screen(name: "serveurs-filtres", size: large, texts: ["Tout effacer", "Garder comme liste…"]) { _ in home(.servers, filters: chosen) },
+            Screen(name: "serveurs-filtres-petite", size: minimum, dark: true, texts: ["Tout effacer", "Garder comme liste…"]) { _ in home(.servers, filters: chosen) },
+            Screen(name: "serveurs-rien", size: large, texts: ["Aucun serveur avec ces filtres"]) { _ in home(.servers, filters: ServerFilters(search: "zzz")) },
+            Screen(name: "serveurs-alertes", size: minimum, prepare: troubles) { _ in home(.servers) },
+            Screen(name: "serveurs-vide", size: minimum, prepare: empty) { _ in home(.servers) },
+            Screen(name: "serveurs-attente", size: large, prepare: pending) { _ in home(.servers) },
             Screen(name: "listes", size: CGSize(width: 520, height: 520)) { _ in AnyView(ServerListsSheet()) },
             Screen(name: "bienvenue", size: CGSize(width: 620, height: 620), prepare: empty) { _ in AnyView(WelcomeView(close: {})) },
             Screen(name: "activite", size: large) { _ in home(.activity) },
@@ -264,6 +271,25 @@ enum Screens {
         Server(id: UUID(uuidString: "00000000-0000-0000-0000-00000000000\(index + 1)")!, name: name,
                enabled: index != 6, favorite: index < 4, provider: index < 6 ? "Exemple VPN" : "",
                kinds: index == 0 || index == 5 ? [.secureCore] : index == 1 ? [.p2p] : index == 2 ? [.free] : [])
+    }
+
+    static let chosen = ServerFilters(favorites: true, maxTime: 100, chosen: [.country("FR"), .country("DE"), .country("NL")])
+
+    /// Changement pas encore appliqué, et aucune mesure
+    static func pending(_ model: Model) {
+        model.peers = [:]
+        model.failures = [:]
+        model.benched = [:]
+        model.library.servers[4].enabled = false
+        model.latencies = [:]
+        model.latencyDate = nil
+    }
+
+    /// Doublon, serveur en panne et serveur mis de côté
+    static func troubles(_ model: Model) {
+        model.peers = [servers[3].id: "a", servers[4].id: "a"]
+        model.failures[servers[0].id] = ServerFailures(count: 6, since: now.addingTimeInterval(-86400 * 4), last: now)
+        model.benched = ["vpn03": now.addingTimeInterval(3000)]
     }
 
     static func connecting(_ model: Model) {

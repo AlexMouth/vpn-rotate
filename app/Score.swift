@@ -52,10 +52,6 @@ enum ServerScore {
 
     /// « 4,2 »
     static func text(_ score: Double) -> String { score.formatted(.number.precision(.fractionLength(1))) }
-
-    static func color(_ score: Double) -> Color {
-        score >= 4 ? .green : score >= 2.5 ? .secondary : .orange
-    }
 }
 
 extension Model {
@@ -64,15 +60,15 @@ extension Model {
     }
 }
 
-/// Étiquette « ★ 4,2 » de la liste des serveurs
+/// Note « 4,2/5 » de la liste des serveurs
 struct ScoreLabel: View {
     let score: Double
 
     var body: some View {
-        Label(ServerScore.text(score), systemImage: "star.fill")
-            .labelStyle(.titleAndIcon)
-            .font(.callout).monospacedDigit()
-            .foregroundStyle(ServerScore.color(score))
+        // Pas d'étoile : elle se confondrait avec celle des favoris
+        (Text(ServerScore.text(score)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+            + Text(verbatim: "/5").font(.system(size: 11)).foregroundStyle(Theme.dim))
+            .monospacedDigit()
             .help("Note sur 5 : débit (la moitié), temps de réponse et pannes récentes, comparés aux meilleurs serveurs de votre liste. Les données perdues en route la font baisser.")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Note : \(ServerScore.text(score)) sur 5")

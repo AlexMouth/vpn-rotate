@@ -86,8 +86,14 @@ extension Model {
             message = String(localized: "La liste « \(list.name) » a moins de 2 serveurs encore dans l'app.")
             return
         }
+        useServers(members)
+    }
+
+    /// Fait tourner sur ces serveurs seulement, et l'applique tout de suite si le VPN tourne
+    func useServers(_ servers: [Server]) {
+        guard !busy, servers.count >= 2 else { return }
         var new = library
-        new.setRotation(members, .only)
+        new.setRotation(servers, .only)
         new.single = false
         guard new != library else { return }
         library = new
@@ -133,7 +139,7 @@ struct ServerListsSheet: View {
                 ContentUnavailableView {
                     Label("Aucune liste", systemImage: "list.bullet.rectangle")
                 } description: {
-                    Text("Faites un clic droit sur un serveur, menu « Listes », ou utilisez le bouton de la rotation pour enregistrer les serveurs cochés.")
+                    Text("Dans la page Serveurs, choisissez des filtres puis « Garder comme liste ». Ou ouvrez le menu « … » d'un serveur, puis « Listes ».")
                 }
                 .frame(maxHeight: .infinity)
             } else {

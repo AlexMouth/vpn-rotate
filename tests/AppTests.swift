@@ -265,6 +265,71 @@ struct AppTests {
                   (try? IPService.spare.decode(Data(#"{"success":false,"ip":"x"}"#.utf8))) == nil)
         }
 
+        print("Pays NordVPN")
+        do {
+            let known = ["fr1146-nordvpn": "FR", "uk2045.nordvpn.com": "GB", "li4-nordvpn-com": "LI", "nl1309": "NL",
+                         "us9591.nordvpn.com.udp": "US", "lt16-nordvpn-TV": "LT", "se123_NordLynx": "SE"]
+            for (name, code) in known.sorted(by: { $0.key < $1.key }) { check("\(name) → \(code)", countryCode(in: name) == code) }
+            for name in ["vpn02", "no1", "is3", "xx1234", "fr1146abc", "mon-fr1146", "wg0"] {
+                check("\(name) : pas de pays inventé", countryCode(in: name) == nil)
+            }
+            check("les autres noms ne changent pas", countryCode(in: "FR#12") == "FR" && countryCode(in: "CH-DE-9") == "DE"
+                  && route(in: "CH-DE-9").entry == "CH" && countryCode(in: "UK-FREE#4") == "GB")
+        }
+
+        print("Filtres")
+        do {
+            func server(_ name: String, favorite: Bool = false, enabled: Bool = true, provider: String = "A", _ kinds: [ServerKind] = []) -> Server {
+                Server(id: UUID(), name: name, enabled: enabled, favorite: favorite, provider: provider, kinds: kinds)
+            }
+            let fr = server("FR#1", favorite: true, [.p2p]), fr2 = server("FR#2", enabled: false), de = server("DE#1", provider: "B", [.p2p]),
+                jp = server("JP#1", favorite: true, enabled: false), odd = server("maison")
+            let all = [fr, fr2, de, jp, odd]
+            let list = ServerList(name: "Travail", servers: [fr2.id, jp.id])
+            let groups = ServerGroups(all, lists: [list])
+            let data = FilterData(groups, latencies: [fr.id: .time(12), fr2.id: .time(90), de.id: .silent, jp.id: .time(240)],
+                                  dead: [jp.id], duplicates: [fr2.id])
+            func found(_ edit: (inout ServerFilters) -> Void) -> [String] {
+                var filters = ServerFilters()
+                edit(&filters)
+                return filters.members(data).map(\.name)
+            }
+            check("sans filtre : tout, dans l'ordre", found { _ in } == all.map(\.name) && !ServerFilters().active)
+            check("même groupe : l'un OU l'autre", found { $0.chosen = [.country("FR"), .country("JP")] } == ["FR#1", "FR#2", "JP#1"])
+            check("groupes différents : l'un ET l'autre", found { $0.chosen = [.country("FR"), .country("JP")]; $0.favorites = true } == ["FR#1", "JP#1"])
+            check("pays ET type", found { $0.chosen = [.country("FR"), .kind(.p2p)] } == ["FR#1"])
+            check("sans type particulier", found { $0.chosen = [.kinds([])] } == ["FR#2", "JP#1", "maison"])
+            let europe = ServerGroup.continent(continentCode("DE") ?? "")
+            check("continent ET fournisseur", found { $0.chosen = [europe] } == ["FR#1", "FR#2", "DE#1"]
+                  && found { $0.chosen = [europe, .provider("B")] } == ["DE#1"])
+            check("dans la rotation", found { $0.inRotation = true } == ["FR#1", "DE#1", "maison"])
+            check("répondent : mesurés et pas en panne", found { $0.responding = true } == ["FR#1", "FR#2"])
+            check("temps maximal : limite comprise, muets exclus", found { $0.maxTime = 90 } == ["FR#1", "FR#2"] && found { $0.maxTime = 89 } == ["FR#1"])
+            check("liste", found { $0.chosen = [.list(list.id, "Travail")] } == ["FR#2", "JP#1"])
+            check("pays inconnu", found { $0.chosen = [.unknown] } == ["maison"])
+            check("recherche en français, en anglais, sans accent", found { $0.search = "allemagne" } == ["DE#1"]
+                  && found { $0.search = "germany" } == ["DE#1"] && found { $0.search = "  JAPON " } == ["JP#1"])
+            check("recherche : tous les mots", found { $0.search = "france p2p" } == ["FR#1"] && found { $0.search = "france tor" }.isEmpty)
+            check("recherche ET filtre", found { $0.search = "fr"; $0.favorites = true } == ["FR#1"])
+
+            var filters = ServerFilters(favorites: true, chosen: [.country("FR")])
+            check("nombres : un groupe s'ignore lui-même", filters.members(data, except: .country).map(\.name) == ["FR#1", "JP#1"]
+                  && filters.members(data, except: .favorites).map(\.name) == ["FR#1", "FR#2"])
+            filters.toggle(.country("JP"))
+            filters.toggle(.country("FR"))
+            check("cocher puis décocher", filters.chosen == [.country("JP")])
+
+            let gone = ServerFilters(favorites: true, responding: true, maxTime: 50,
+                                     chosen: [.country("BR"), .country("FR"), .list(list.id, "Ancien nom"), .list(UUID(), "Supprimée")])
+            let left = gone.valid(in: FilterData(ServerGroups([fr2, de], lists: [list])))
+            check("choix disparus oubliés, liste renommée gardée", left == ServerFilters(chosen: [.country("FR"), .list(list.id, "Travail")]))
+
+            let same = FilterData(ServerGroups([fr, fr2]))
+            check("groupe d'un seul choix caché", ServerFilters().choices(.country, same).isEmpty && ServerFilters().choices(.provider, same).isEmpty
+                  && !ServerFilters(chosen: [.country("FR")]).choices(.country, same).isEmpty)
+            check("un seul type parmi d'autres serveurs reste proposé", ServerFilters().choices(.kind, same).count == 2)
+        }
+
         print("Fichiers WireGuard")
         check("fichier normal accepté", Model.validConfig(conf))
         check("commande cachée refusée", !Model.validConfig(conf + "postup = touch /tmp/x\n"))

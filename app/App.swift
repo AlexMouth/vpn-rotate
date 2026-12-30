@@ -26,6 +26,7 @@ struct Banner<Trailing: View>: View {
         .frame(maxWidth: 560)
         .glassPanel(RoundedRectangle(cornerRadius: 14, style: .continuous), shadow: 10)
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(color.opacity(0.45)))
+        .padding(.top, 10)
     }
 }
 
@@ -33,43 +34,43 @@ struct Banners: View {
     @EnvironmentObject var model: Model
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             if let message = model.message {
-                Banner(symbol: "exclamationmark.octagon.fill", color: .red, text: Text(verbatim: message)) {
+                Banner(symbol: "exclamationmark.octagon.fill", color: Theme.warm, text: Text(verbatim: message)) {
                     Button { model.message = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.borderless).accessibilityLabel("Fermer le message")
                 }
             }
             if let removal = model.removal {
-                Banner(symbol: "arrow.uturn.backward.circle.fill", color: .blue, text: Text(verbatim: removal.text)) {
+                Banner(symbol: "arrow.uturn.backward.circle.fill", color: Theme.accent, text: Text(verbatim: removal.text)) {
                     Button("Annuler le retrait") { model.undoRemoval() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(SoftStyle(prominent: true, height: 32))
                         .help("Remettre dans la liste, à la même place et avec les mêmes mesures")
                     Button { model.removal = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.borderless).accessibilityLabel("Fermer le message")
                 }
             }
             if !model.hasWireGuard {
-                Banner(symbol: "wrench.and.screwdriver.fill", color: .orange,
+                Banner(symbol: "wrench.and.screwdriver.fill", color: Theme.warm,
                        text: Text("WireGuard n'est pas inclus dans cette copie de l'application.")) { EmptyView() }
             }
             if model.installed && !model.pending && (model.scriptsOutdated || !model.statsEnabled) {
-                Banner(symbol: "arrow.down.circle.fill", color: .blue,
+                Banner(symbol: "arrow.down.circle.fill", color: Theme.accent,
                        text: model.paused == nil
                            ? Text("Réappliquez les réglages pour installer la mise à jour (brève coupure).")
                            : Text("Réappliquez les réglages pour installer la mise à jour (met fin à la pause).")) {
                     Button("Mettre à jour") { model.apply() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(SoftStyle(prominent: true, height: 32))
                         .disabled(model.busy || !model.hasWireGuard || !model.canStart)
                 }
             }
             if model.pending {
-                Banner(symbol: "arrow.triangle.2.circlepath", color: .orange,
+                Banner(symbol: "arrow.triangle.2.circlepath", color: Theme.warm,
                        text: !model.canStart ? Text("\(model.startHint) pour appliquer.")
                            : model.paused == nil ? Text("Modifications non appliquées.")
                            : Text("Modifications non appliquées. Les appliquer met fin à la pause.")) {
                     Button("Appliquer") { model.apply() }
-                        .buttonStyle(.borderedProminent).disabled(!model.canApply)
+                        .buttonStyle(SoftStyle(prominent: true, height: 32)).disabled(!model.canApply)
                         .keyboardShortcut("s")
                         .help("Appliquer les changements (⌘S)")
                 }

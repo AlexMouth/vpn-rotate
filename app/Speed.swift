@@ -272,7 +272,7 @@ struct LossLabel: View {
 
     var body: some View {
         Text(SpeedResult.lossText(loss)).monospacedDigit()
-            .foregroundStyle(loss >= SpeedResult.badLoss ? Color.orange : Color.secondary)
+            .foregroundStyle(loss >= SpeedResult.badLoss ? Theme.warm : Theme.dim)
             .help("Données perdues en route pendant le dernier test de débit. À partir de 2 %, les appels et les jeux peuvent sauter. Si tous les serveurs en perdent, cela vient plutôt de votre connexion.")
     }
 }

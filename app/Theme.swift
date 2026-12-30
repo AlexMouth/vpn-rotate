@@ -253,6 +253,26 @@ struct PillStyle: ButtonStyle {
     }
 }
 
+/// Interrupteur de la liste : garde sa couleur même quand la fenêtre passe derrière une autre
+struct SmallSwitch: ToggleStyle {
+    var width: CGFloat = 30
+
+    func makeBody(configuration: Configuration) -> some View {
+        let height = (width * 0.6).rounded()
+        Button { configuration.isOn.toggle() } label: {
+            Capsule().fill(configuration.isOn ? Theme.action : Theme.dim.opacity(0.45))
+                .frame(width: width, height: height)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).padding(2)
+                }
+                .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
 /// Bouton rectangulaire doux des pages : bleu pour l'action principale, gris clair sinon
 struct SoftStyle: ButtonStyle {
     var prominent = false
