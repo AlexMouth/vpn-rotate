@@ -43,15 +43,12 @@ struct LogEntry: Equatable {
         return count == pattern.count
     }
 
-    var style: (symbol: String, color: Color) {
-        if message.contains("ÉCHEC") || message.contains("injoignable") { return ("xmark.octagon.fill", .red) }
-        if ["sans réponse", "toujours ", "pas de réseau", "la reconnexion n'a pas pu", "le VPN n'a pas pu"]
-            .contains(where: message.hasPrefix) { return ("exclamationmark.triangle.fill", .orange) }
-        if message.contains(" KO") { return ("exclamationmark.triangle.fill", .orange) }
-        if message.hasPrefix("connecté") { return ("checkmark.circle.fill", .green) }
-        if message.hasPrefix("changement de serveur en") || message.hasPrefix("connexion en") { return ("bolt.fill", .secondary) }
-        if message.hasPrefix("VPN arrêté") || message.hasPrefix("rotation arrêtée") { return ("stop.circle.fill", .secondary) }
-        return ("info.circle", .secondary)
+    /// Vert : connecté. Orange : un problème, ou plus de VPN. Gris : le reste
+    var color: Color {
+        if message.contains("ÉCHEC") || message.contains("injoignable") || message.contains(" KO") { return Theme.exposed }
+        if ["sans réponse", "toujours ", "pas de réseau", "la reconnexion n'a pas pu", "le VPN n'a pas pu",
+            "VPN arrêté", "rotation arrêtée"].contains(where: message.hasPrefix) { return Theme.exposed }
+        return message.hasPrefix("connecté") ? Theme.connectedLine : Theme.border
     }
 
     private static let parser: DateFormatter = {
@@ -61,10 +58,13 @@ struct LogEntry: Equatable {
         return parser
     }()
 
-    /// "2026-11-27" devient "27 novembre 2026"
+    /// "2026-11-27" devient "vendredi 27 novembre 2026", ou "Aujourd'hui"
     static func day(_ date: String) -> String {
         guard let value = parser.date(from: date) else { return date }
-        return value.formatted(.dateTime.day().month(.wide).year().locale(french))
+        if Calendar.current.isDateInToday(value) { return String(localized: "Aujourd'hui") }
+        if Calendar.current.isDateInYesterday(value) { return String(localized: "Hier") }
+        let text = value.formatted(Date.FormatStyle(locale: french).weekday(.wide).day().month(.wide).year())
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 
@@ -76,8 +76,11 @@ private struct LogRow: Identifiable {
     let day: String?
 }
 
+/// La colonne de droite d'Activité : ce que le VPN a fait, le plus récent d'abord
 struct LogPage: View {
     @EnvironmentObject var model: Model
+    /// Ouvre la carte sur le trajet
+    let showRoute: () -> Void
     @StateObject private var search = Box("")
     @StateObject private var detailed = Box(false)
 
@@ -100,9 +103,11 @@ struct LogPage: View {
             .joined(separator: "\n")
     }
 
+    /// Le récit simple commence par le plus récent ; la version technique suit l'ordre du fichier,
+    /// car certaines de ses lignes expliquent la précédente
     private func rows(_ events: [JournalEvent]) -> [LogRow] {
         var previous: String?
-        return events.enumerated().map { index, event in
+        return (detailed.value ? events : events.reversed()).enumerated().map { index, event in
             let entry = event.entry
             var day: String?
             if let date = entry.date {
@@ -115,34 +120,56 @@ struct LogPage: View {
 
     var body: some View {
         let shown = entries
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text("Journal").font(.system(size: 18, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Button(detailed.value ? "Version simple" : "Version technique") { detailed.value.toggle() }
+                    .help(detailed.value ? "Revenir au récit simple" : "Voir les lignes exactes du journal")
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(copied(shown), forType: .string)
+                } label: { Image(systemName: "doc.on.doc") }
+                    .help("Copier les lignes affichées")
+                    .accessibilityLabel("Copier")
+                    .disabled(shown.isEmpty)
+            }
+            .buttonStyle(SoftStyle(height: 30))
+            searchField
+            list(shown)
+            Button("Revoir le trajet sur la carte", action: showRoute)
+                .buttonStyle(SoftStyle(height: 42, wide: true))
+                .help("Ouvre la carte sur Circuit : par où passe votre connexion")
+        }
+        .padding(.horizontal, 20).padding(.vertical, 22)
+        .surfaceCard()
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.dim)
+            TextField("Rechercher", text: $search.value).textFieldStyle(.plain)
+            if !search.value.isEmpty {
+                Button { search.value = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .accessibilityLabel("Effacer la recherche")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 12).frame(height: 36)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private func list(_ shown: [JournalEvent]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(rows(shown)) { row in
-                    let entry = row.entry
-                    if entry.date != nil {
-                        if let day = row.day {
-                            Text(day)
-                                .font(.headline)
-                                .padding(.top, row.id == 0 ? 0 : 14).padding(.bottom, 6)
-                        }
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(entry.time).monospacedDigit().foregroundStyle(.secondary)
-                            Image(systemName: entry.style.symbol).foregroundStyle(entry.style.color).frame(width: 18)
-                            Text(row.text).textSelection(.enabled)
-                        }
-                        .padding(.vertical, 4)
-                    } else {
-                        Text(entry.line)
-                            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .padding(.leading, 20)
-                    }
-                }
+                ForEach(rows(shown)) { line($0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
         }
-        .defaultScrollAnchor(.bottom)
+        .defaultScrollAnchor(detailed.value ? .bottom : .top)
+        .id(detailed.value)
+        .frame(maxHeight: .infinity)
         .overlay {
             if shown.isEmpty {
                 if search.value.isEmpty {
@@ -154,35 +181,29 @@ struct LogPage: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Rechercher", text: $search.value).textFieldStyle(.plain)
-                    if !search.value.isEmpty {
-                        Button { search.value = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.borderless).foregroundStyle(.secondary)
-                            .accessibilityLabel("Effacer la recherche")
-                    }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .frame(maxWidth: 280)
-                Spacer()
-                Picker("Affichage", selection: $detailed.value) {
-                    Text("Simple").tag(false)
-                    Text("Technique").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(copied(shown), forType: .string)
-                } label: { Label("Copier", systemImage: "doc.on.doc") }
-                    .help("Copier les lignes affichées")
-                    .disabled(shown.isEmpty)
+    }
+
+    @ViewBuilder private func line(_ row: LogRow) -> some View {
+        let entry = row.entry
+        if entry.date != nil {
+            if let day = row.day {
+                Text(day)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.dim)
+                    .padding(.top, row.id == 0 ? 0 : 16).padding(.bottom, 6)
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
-            .background(Color(nsColor: .windowBackgroundColor))
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(detailed.value ? entry.time : String(entry.time.prefix(5)))
+                    .monospacedDigit().foregroundStyle(Theme.dim).fixedSize()
+                Circle().fill(entry.color).frame(width: 9, height: 9).accessibilityHidden(true)
+                Text(row.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 13))
+            .padding(.vertical, 6)
+        } else {
+            Text(entry.line)
+                .font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.dim)
+                .textSelection(.enabled)
+                .padding(.leading, 12)
         }
     }
 }

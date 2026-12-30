@@ -88,17 +88,18 @@ struct IPLogCard: View {
                 Button("Exporter…", systemImage: "square.and.arrow.up", action: export)
                 Button("Effacer…", systemImage: "trash") { confirmClear.value = true }
             }
+            .buttonStyle(SoftStyle(height: 28))
             Text("L'adresse vue par les sites à chaque connexion VPN. Gardé seulement sur ce Mac, \(IPLog.max) adresses au plus.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 ForEach(all.value ? list : Array(list.prefix(shown))) { entry in
                     GridRow {
                         Text(entry.date.formatted(Date.FormatStyle(locale: french).day().month(.abbreviated).hour().minute()))
-                            .foregroundStyle(.secondary).monospacedDigit()
+                            .foregroundStyle(Theme.dim).monospacedDigit()
                         Text(entry.ip).monospacedDigit().textSelection(.enabled)
                         Text(IPLog.place(entry)).lineLimit(1)
-                        Text(entry.server).foregroundStyle(.secondary).lineLimit(1)
+                        Text(entry.server).foregroundStyle(Theme.dim).lineLimit(1)
                     }
                     .font(.callout)
                 }

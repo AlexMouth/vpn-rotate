@@ -130,10 +130,10 @@ struct SwitchCard: View {
             Label("Temps de changement", systemImage: "stopwatch").font(.headline)
             if points.count < 2 {
                 Text("La courbe apparaît après deux changements de serveur.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Theme.dim)
             } else {
                 Text(summary).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Text("Secondes pour chaque changement, du plus ancien au plus récent. En pointillés, la moyenne.").font(.caption).foregroundStyle(.secondary)
+                Text("Secondes pour chaque changement, du plus ancien au plus récent. En pointillés, la moyenne.").font(.system(size: 12)).foregroundStyle(Theme.dim)
                 chart(points)
                 Divider()
                 servers
@@ -173,9 +173,9 @@ struct SwitchCard: View {
                     .accessibilityLabel(point.server)
                     .accessibilityValue(text(point.seconds))
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Theme.accent)
             RuleMark(y: .value("Moyenne", average))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.dim)
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             if let near {
                 let point = points[near]
@@ -185,10 +185,10 @@ struct SwitchCard: View {
                     .annotation(position: .top, alignment: .center, spacing: 2,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(text(point.seconds)).font(.caption.weight(.semibold)).monospacedDigit()
-                            Text(point.server).font(.caption)
+                            Text(text(point.seconds)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                            Text(point.server).font(.system(size: 12))
                             Text(point.date.formatted(Date.FormatStyle(locale: french).day().month(.abbreviated).hour().minute()))
-                                .font(.caption2).foregroundStyle(.secondary)
+                                .font(.system(size: 11)).foregroundStyle(Theme.dim)
                         }
                         .padding(6)
                         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -225,26 +225,26 @@ struct SwitchCard: View {
         let shown = showAll.value ? list : Array(list.prefix(Self.shownServers))
         let slowest = max(list.first?.seconds ?? 1, 0.1)
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Moyenne par serveur, les plus lents d'abord").font(.caption).foregroundStyle(.secondary)
+            Text("Moyenne par serveur, les plus lents d'abord").font(.system(size: 12)).foregroundStyle(Theme.dim)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 ForEach(shown) { server in
                     GridRow {
                         Text(server.name).lineLimit(1).truncationMode(.middle)
                         GeometryReader { space in
-                            Capsule().fill(Color.accentColor)
+                            Capsule().fill(Theme.accent)
                                 .frame(width: max(4, space.size.width * server.seconds / slowest))
                         }
                         .frame(height: 6).accessibilityHidden(true)
                         Text(text(server.seconds)).monospacedDigit().gridColumnAlignment(.trailing)
                         Text(server.count > 1 ? "\(server.count) changements" : "1 changement")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                     }
                     .font(.callout)
                 }
             }
             if list.count > Self.shownServers {
                 Button(showAll.value ? "Afficher moins" : "Afficher les \(list.count) serveurs") { showAll.value.toggle() }
-                    .buttonStyle(.borderless).controlSize(.small)
+                    .buttonStyle(SoftStyle(height: 28))
             }
         }
     }

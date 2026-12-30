@@ -24,17 +24,15 @@ private func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
     })
 }
 
-let receivedColor = adaptive(0x2A78D6, 0x3987E5)
-let sentColor = adaptive(0xEB6834, 0xD95926)
-let timeColor = adaptive(0x6250D6, 0x9085E9)
+let receivedColor = Theme.accent
+let sentColor = Theme.dim
+/// Le vert du VPN connecté : tout le temps passé sur le VPN
+let timeColor = Theme.connectedLine
+let offlineColor = Theme.exposed
 
 extension View {
     func statCard() -> some View {
-        padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.primary.opacity(0.09)))
+        padding(20).frame(maxWidth: .infinity, alignment: .leading).surfaceCard()
     }
 }
 
@@ -288,15 +286,21 @@ struct StatsPage: View {
             let earliest = entries.lazy.map(\.hour).min()
             let names = serverNames
             ScrollView {
-                VStack(spacing: 14) {
-                    filters(report, earliest: period.value == .hour ? hourly ?? earliest : earliest)
-                    if model.history.isEmpty && !model.stats.isEmpty && coverage.value != .offline { notice }
-                    summary(report, previous, names: names)
+                VStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 24) {
+                        filters(report, earliest: period.value == .hour ? hourly ?? earliest : earliest)
+                        summary(report, previous)
+                        if model.history.isEmpty && !model.stats.isEmpty && coverage.value != .offline { notice }
+                        timeChart(report)
+                        trafficChart(report)
+                        totals(report, names: names)
+                    }
+                    .padding(.horizontal, 28).padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .surfaceCard()
 
                     StatsSection(title: "Consommation", symbol: "chart.bar.xaxis")
                     tiles(report, previous)
-                    trafficChart(report)
-                    timeChart(report)
                     UsageCalendar(entries: calendarEntries(entries, report), caption: calendarCaption)
 
                     if coverage.value != .offline {
@@ -315,16 +319,17 @@ struct StatsPage: View {
                     if coverage.value != .offline && !model.ipLog.isEmpty { IPLogCard() }
                     HStack(alignment: .top, spacing: 16) {
                         Text(footer(since: earliest, hourly: hourly))
-                            .font(.callout).foregroundStyle(.secondary)
+                            .font(.callout).foregroundStyle(Theme.dim)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button("Exporter en CSV…", systemImage: "square.and.arrow.up", action: export)
-                            .fixedSize()
+                            .buttonStyle(SoftStyle(height: 32)).fixedSize()
                             .disabled(entries.isEmpty)
                             .help("Enregistrer tout l'historique affiché par « \(coverage.value.label) » dans un tableau")
                     }
                 }
-                .padding(18)
+                .padding(.bottom, 16)
             }
+            .scrollIndicators(.never)
         }
     }
 
@@ -332,41 +337,53 @@ struct StatsPage: View {
 
     private func filters(_ report: Report, earliest: Date?) -> some View {
         let canGoBack = earliest.map { $0 < report.buckets[0].start } ?? false
-        return HStack(spacing: 12) {
-            Picker("Données comptées", selection: Binding(get: { coverage.value }, set: {
-                coverage.value = $0
-                selection.value = nil
-            })) {
-                ForEach(Coverage.allCases) { Text($0.label).tag($0) }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { choices; Spacer(minLength: 8); moments(report, canGoBack: canGoBack) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) { choices }
+                HStack(spacing: 12) { moments(report, canGoBack: canGoBack) }
             }
-            .labelsHidden()
-            .fixedSize()
-            .help("Compter tout le trafic, seulement le VPN ou seulement hors VPN")
-            Picker("Période", selection: Binding(get: { period.value }, set: {
-                period.value = $0
-                offset.value = 0
-                selection.value = nil
-            })) {
-                ForEach(Period.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Spacer(minLength: 8)
-            Text(range(report)).font(.callout.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            ControlGroup {
-                Button { offset.value += 1; selection.value = nil } label: { Image(systemName: "chevron.left") }
-                    .disabled(!canGoBack)
-                    .help("\(period.value.span) plus tôt")
-                    .accessibilityLabel("Période précédente")
-                Button { offset.value -= 1; selection.value = nil } label: { Image(systemName: "chevron.right") }
-                    .disabled(offset.value == 0)
-                    .help("\(period.value.span) plus tard")
-                    .accessibilityLabel("Période suivante")
-            }
-            .fixedSize()
-            Button("Actuel") { offset.value = 0; selection.value = nil }
+        }
+    }
+
+    @ViewBuilder private var choices: some View {
+        Picker("Données comptées", selection: Binding(get: { coverage.value }, set: {
+            coverage.value = $0
+            selection.value = nil
+        })) {
+            ForEach(Coverage.allCases) { Text($0.label).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .help("Compter tout le trafic, seulement le VPN ou seulement hors VPN")
+        Picker("Période", selection: Binding(get: { period.value }, set: {
+            period.value = $0
+            offset.value = 0
+            selection.value = nil
+        })) {
+            ForEach(Period.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    @ViewBuilder private func moments(_ report: Report, canGoBack: Bool) -> some View {
+        Text(range(report)).font(.system(size: 13, weight: .medium)).monospacedDigit().fixedSize()
+        HStack(spacing: 4) {
+            Button { offset.value += 1; selection.value = nil } label: { Image(systemName: "chevron.left") }
+                .disabled(!canGoBack)
+                .help("\(period.value.span) plus tôt")
+                .accessibilityLabel("Période précédente")
+            Button { offset.value -= 1; selection.value = nil } label: { Image(systemName: "chevron.right") }
                 .disabled(offset.value == 0)
+                .help("\(period.value.span) plus tard")
+                .accessibilityLabel("Période suivante")
+        }
+        .buttonStyle(SoftStyle(height: 28))
+        .fixedSize()
+        if offset.value > 0 {
+            Button("Actuel") { offset.value = 0; selection.value = nil }.buttonStyle(SoftStyle(height: 28)).fixedSize()
         }
     }
 
@@ -398,38 +415,71 @@ struct StatsPage: View {
 
     // MARK: Résumé
 
-    /// Une phrase qui dit l'essentiel de la période affichée
-    private func summary(_ report: Report, _ previous: Report?, names: [String: String]) -> some View {
+    /// L'essentiel de la période affichée, en grand, puis la comparaison quand elle est juste
+    private func summary(_ report: Report, _ previous: Report?) -> some View {
         let span = period.value.span
-        var parts: [String] = []
+        let connected = report.total.seconds - (report.servers[offlineID]?.seconds ?? 0)
+        let title: String
+        var details: String?
         if report.total.isEmpty {
-            parts.append(String(localized: "Aucune activité sur ces \(span)."))
+            title = String(localized: "Aucune activité sur ces \(span)")
         } else {
-            let connected = report.total.seconds - (report.servers[offlineID]?.seconds ?? 0)
-            let time = coverage.value == .offline
-                ? String(localized: "\(duration(report.total.seconds)) hors VPN")
-                : String(localized: "\(duration(connected)) sur VPN")
-            var sentence = String(localized: "Sur ces \(span) : \(dataSize(report.total.bytes)) échangés et \(time)")
-            if coverage.value != .offline, let code = topCountry(report, names: names) {
-                sentence += String(localized: ", surtout en \(flag(code)) \(countryName(code))")
+            title = switch coverage.value {
+            case .all: String(localized: "Sur ces \(span), vous avez été protégé \(hours(connected)) sur \(hours(report.total.seconds))")
+            case .vpn: String(localized: "Sur ces \(span), vous avez été protégé \(hours(connected))")
+            case .offline: String(localized: "Sur ces \(span), vous avez passé \(hours(report.total.seconds)) sans VPN")
             }
-            parts.append(sentence + ".")
             if let change = change(report, previous, { Double($0.bytes) }) {
                 let percent = abs(change).formatted(.percent.precision(.fractionLength(0)).locale(french))
-                parts.append(abs(change) < 0.05
+                details = abs(change) < 0.05
                     ? String(localized: "À peu près autant de données que les \(span) d'avant.")
                     : change > 0 ? String(localized: "\(percent) de données en plus que les \(span) d'avant.")
-                    : String(localized: "\(percent) de données en moins que les \(span) d'avant."))
+                    : String(localized: "\(percent) de données en moins que les \(span) d'avant.")
+            } else {
+                details = String(localized: "Pas de comparaison avec les \(span) d'avant : trop peu de relevés.")
             }
         }
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "text.bubble").foregroundStyle(timeColor)
-            Text(parts.joined(separator: " "))
-                .font(.title3)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 28, weight: .bold)).tracking(-0.5)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+                .frame(maxWidth: 820, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            if let details { Text(details).font(.system(size: 15)).foregroundStyle(Theme.dim) }
         }
-        .statCard()
+        .textSelection(.enabled)
+    }
+
+    /// En heures dans la grande phrase, plus simple à comparer que des jours ; jamais arrondi vers le haut
+    private func hours(_ seconds: Double) -> String {
+        seconds < 2 * 3600 ? duration(seconds) : "\(Int(seconds / 3600).formatted(.number.locale(french)))\u{00A0}h"
+    }
+
+    /// Trois repères sous les graphiques
+    private func totals(_ report: Report, names: [String: String]) -> some View {
+        let times = model.records.values.flatMap(\.switchTimes)
+        return VStack(alignment: .leading, spacing: 18) {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            HStack(alignment: .top, spacing: 32) {
+                figure(dataSize(report.total.bytes), "échangés en tout")
+                if coverage.value != .offline {
+                    if let code = topCountry(report, names: names) { figure(countryName(code), "pays le plus utilisé") }
+                    if !times.isEmpty {
+                        let average = (times.reduce(0, +) / Double(times.count))
+                            .formatted(.number.precision(.fractionLength(1)).locale(french))
+                        figure("\(average) s", "pour changer de serveur")
+                    }
+                }
+            }
+        }
+    }
+
+    private func figure(_ value: String, _ name: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: value).font(.system(size: 22, weight: .semibold))
+            Text(name).font(.system(size: 13)).foregroundStyle(Theme.dim)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     /// Pays où le VPN a passé le plus de temps sur la période
@@ -503,15 +553,15 @@ struct StatsPage: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(systemName: symbol).foregroundStyle(color)
-                Text(title).foregroundStyle(.secondary)
+                Text(title).foregroundStyle(Theme.dim)
             }
-            .font(.caption.weight(.semibold))
+            .font(.system(size: 12, weight: .semibold))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(value).font(.system(size: 24, weight: .semibold, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.7)
                 if let change { changeBadge(change) }
             }
-            Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.8)
         }
         .statCard()
         .accessibilityElement(children: .combine)
@@ -525,8 +575,8 @@ struct StatsPage: View {
             Image(systemName: flat ? "equal" : change > 0 ? "arrow.up.right" : "arrow.down.right")
             Text(flat ? "stable" : percent)
         }
-        .font(.caption.weight(.semibold)).monospacedDigit()
-        .foregroundStyle(.secondary)
+        .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+        .foregroundStyle(Theme.dim)
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(.primary.opacity(0.06), in: Capsule())
         .fixedSize()
@@ -542,7 +592,7 @@ struct StatsPage: View {
         let sent = String(localized: "Envoi")
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text("Données par \(period.value.unit)").font(.headline)
+                Text("Données par \(period.value.unit)").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 legend(received, receivedColor, dataSize(report.total.received))
                 legend(sent, sentColor, dataSize(report.total.sent))
@@ -572,56 +622,74 @@ struct StatsPage: View {
             .chartForegroundStyleScale([received: receivedColor, sent: sentColor])
             .chartLegend(.hidden)
             .modifier(Axes(report: report, period: period.value, scale: scale, selection: $selection.value))
-            .frame(height: 190)
+            .frame(height: 204)
             .overlay { if report.total.bytes == 0 { empty } }
         }
-        .statCard()
     }
 
     private func legend(_ name: String, _ color: Color, _ value: String) -> some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
-            Text(verbatim: name).foregroundStyle(.secondary)
+            Text(verbatim: name).foregroundStyle(Theme.dim)
             Text(value).fontWeight(.semibold).monospacedDigit()
         }
         .font(.callout)
         .padding(.leading, 8)
     }
 
+    /// Temps sur le VPN et sans VPN, empilés dans la même barre
     private func timeChart(_ report: Report) -> some View {
         let scale = Scale(time: report.buckets.map(\.usage.seconds).max() ?? 0)
+        // Le temps hors VPN, barre par barre ; le reste a été passé sur le VPN
+        let outside = coverage.value == .vpn ? [:]
+            : Dictionary(Report(model.offline, period: period.value, offset: offset.value,
+                                hourlyStart: History.hourlyStart(entries)).buckets.map { ($0.id, $0.usage.seconds) },
+                         uniquingKeysWith: { first, _ in first })
+        let on = String(localized: "VPN connecté")
+        let off = String(localized: "VPN arrêté")
+        let stopped = min(report.total.seconds, outside.values.reduce(0, +))
         return VStack(alignment: .leading, spacing: 12) {
-            Text("\(coverage.value.timeTitle) par \(period.value.unit)").font(.headline)
+            HStack(spacing: 8) {
+                Text("\(coverage.value.timeTitle) par \(period.value.unit)").font(.system(size: 15, weight: .semibold))
+                Spacer()
+                if coverage.value != .offline { legend(on, timeColor, hours(report.total.seconds - stopped)) }
+                if coverage.value != .vpn { legend(off, offlineColor, hours(stopped)) }
+            }
             Chart {
                 ForEach(report.buckets) { bucket in
-                    if bucket.usage.seconds > 0 {
-                        BarMark(x: .value("Période", bucket.id),
-                                y: .value(scale.unit, bucket.usage.seconds / scale.divisor),
-                                width: .ratio(0.7))
-                            .foregroundStyle(timeColor)
-                            .cornerRadius(3)
-                            .opacity(dimming(bucket))
-                            .accessibilityLabel(period.value.title(bucket.start))
-                            .accessibilityValue(duration(bucket.usage.seconds))
+                    let stopped = min(bucket.usage.seconds, outside[bucket.id] ?? 0)
+                    ForEach([(on, bucket.usage.seconds - stopped), (off, stopped)], id: \.0) { name, seconds in
+                        if seconds > 0 {
+                            BarMark(x: .value("Période", bucket.id),
+                                    y: .value(scale.unit, seconds / scale.divisor),
+                                    width: .ratio(0.7))
+                                .foregroundStyle(by: .value("État", name))
+                                .opacity(dimming(bucket))
+                                .accessibilityLabel(period.value.title(bucket.start))
+                                .accessibilityValue(Text(verbatim: "\(name) \(duration(seconds))"))
+                        }
                     }
                 }
                 if let bucket = selected(report) {
+                    let stopped = min(bucket.usage.seconds, outside[bucket.id] ?? 0)
                     marker(bucket) {
-                        tooltipLine(duration(bucket.usage.seconds),
-                                    coverage.value == .vpn ? LocalizedStringKey("Connecté")
-                                        : coverage.value == .offline ? "Hors VPN" : "Mesuré", timeColor)
+                        if coverage.value != .offline {
+                            tooltipLine(duration(bucket.usage.seconds - stopped), "VPN connecté", timeColor)
+                        }
+                        if coverage.value != .vpn { tooltipLine(duration(stopped), "VPN arrêté", offlineColor) }
                     }
                 }
             }
+            .chartForegroundStyleScale([on: timeColor, off: offlineColor])
+            .chartLegend(.hidden)
             .modifier(Axes(report: report, period: period.value, scale: scale, selection: $selection.value))
-            .frame(height: 140)
+            .frame(height: 154)
             .overlay { if report.total.seconds == 0 { empty } }
         }
-        .statCard()
     }
 
     private var empty: some View {
-        Text("Aucune activité sur cette période").font(.callout).foregroundStyle(.secondary)
+        Text("Aucune activité sur cette période").font(.callout).foregroundStyle(Theme.dim)
     }
 
     private func selected(_ report: Report) -> Bucket? {
@@ -652,7 +720,7 @@ struct StatsPage: View {
             .annotation(position: rightHalf ? .leading : .trailing, alignment: .top, spacing: 4,
                         overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(period.value.title(bucket.start)).font(.caption.weight(.semibold))
+                    Text(period.value.title(bucket.start)).font(.system(size: 12, weight: .semibold))
                     lines
                 }
                 .padding(8)
@@ -666,7 +734,7 @@ struct StatsPage: View {
         HStack(spacing: 6) {
             Capsule().fill(color).frame(width: 12, height: 3)
             Text(value).font(.callout.weight(.semibold)).monospacedDigit()
-            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(name).font(.system(size: 12)).foregroundStyle(Theme.dim)
         }
     }
 
@@ -715,7 +783,7 @@ struct StatsPage: View {
         let total = rows.reduce(into: Usage()) { $0.add($1.usage.seconds, $1.usage.received, $1.usage.sent) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Text(coverage.value == .all ? "Répartition" : "Par serveur").font(.headline)
+                Text(coverage.value == .all ? "Répartition" : "Par serveur").font(.headline).fixedSize()
                 Spacer()
                 Picker("Portée", selection: $allTime.value) {
                     Text("Période affichée").tag(false)
@@ -725,6 +793,7 @@ struct StatsPage: View {
                 Picker("Classer par", selection: $measure.value) {
                     ForEach(Measure.allCases) { Text($0.label).tag($0) }
                 }
+                .labelsHidden().help("Classer par")
                 .fixedSize()
             }
             HStack(spacing: 8) {
@@ -741,7 +810,7 @@ struct StatsPage: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Total").font(.body.weight(.semibold))
-                    Text("\(dataSize(total.bytes)) au total").font(.caption).foregroundStyle(.secondary)
+                    Text("\(dataSize(total.bytes)) au total").font(.system(size: 12)).foregroundStyle(Theme.dim)
                 }
                 Spacer()
                 columns(total, emphasized: true)
@@ -753,14 +822,15 @@ struct StatsPage: View {
     private func columnTitle(_ name: LocalizedStringKey, _ color: Color) -> some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
-            Text(name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         }
         .frame(width: 82, alignment: .trailing)
     }
 
     private func serverLine(_ row: ServerRow, largest: Double, percent: Double) -> some View {
         HStack(spacing: 12) {
-            FlagBadge(name: row.name, size: 32)
+            CountryIcon(code: countryCode(in: row.name)?.uppercased(), size: 28,
+                        color: row.id == offlineID ? Theme.warm : Theme.accent)
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.name).font(.body.weight(.medium)).lineLimit(1)
                 if measure.value == .time {
@@ -775,7 +845,8 @@ struct StatsPage: View {
                      + percent.formatted(.percent.precision(.fractionLength(0)).locale(french))
                      + (measure.value == .time ? String(localized: " du temps") : measure.value == .total ? String(localized: " des données")
                         : measure.value == .received ? String(localized: " de la réception") : String(localized: " de l'envoi")))
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim).monospacedDigit().lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             columns(row.usage, emphasized: false)
         }
@@ -799,7 +870,7 @@ struct StatsPage: View {
                 .accessibilityLabel("Réception \(dataSize(usage.received))")
             Text(dataSize(usage.sent)).frame(width: 82, alignment: .trailing)
                 .accessibilityLabel("Envoi \(dataSize(usage.sent))")
-            Text(duration(usage.seconds)).foregroundStyle(.secondary).frame(width: 82, alignment: .trailing)
+            Text(duration(usage.seconds)).foregroundStyle(Theme.dim).frame(width: 82, alignment: .trailing)
         }
         .font(.body.weight(emphasized ? .semibold : .regular))
         .monospacedDigit()
@@ -811,7 +882,7 @@ struct StatsPage: View {
         let used = report.buckets.reversed().filter { !$0.usage.isEmpty }
         return DisclosureGroup(isExpanded: $detailed.value) {
             if used.isEmpty {
-                Text("Aucune activité sur cette période").foregroundStyle(.secondary).padding(.top, 8)
+                Text("Aucune activité sur cette période").foregroundStyle(Theme.dim).padding(.top, 8)
             } else {
                 Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 7) {
                     GridRow {
@@ -821,7 +892,7 @@ struct StatsPage: View {
                         Text("Total")
                         Text("Temps")
                     }
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
                     Divider()
                     ForEach(used) { bucket in
                         GridRow {

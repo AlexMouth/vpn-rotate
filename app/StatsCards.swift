@@ -10,9 +10,9 @@ struct StatsSection: View {
 
     var body: some View {
         Label(title, systemImage: symbol)
-            .font(.title3.weight(.semibold))
+            .font(.system(size: 18, weight: .semibold))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 10)
+            .padding(.top, 12).padding(.leading, 6)
     }
 }
 
@@ -51,26 +51,27 @@ struct CountryCard: View {
                 Spacer()
                 if !rows.isEmpty {
                     Text(rows.count > 1 ? "\(rows.count) pays" : "1 pays")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(Theme.dim)
                 }
             }
             if rows.isEmpty {
-                Text("Aucune connexion VPN sur cette période").font(.callout).foregroundStyle(.secondary)
+                Text("Aucune connexion VPN sur cette période").font(.callout).foregroundStyle(Theme.dim)
             } else {
                 ForEach(shown) { row in
-                    line(Text(verbatim: "\(flag(row.id))  \(countryName(row.id))"), row.usage, largest: largest, sum: sum)
+                    line(Text(countryName(row.id)), code: row.id, row.usage, largest: largest, sum: sum)
                 }
                 if !rest.isEmpty {
-                    line(Text("Autres pays"), rest, largest: largest, sum: sum)
+                    line(Text("Autres pays"), code: nil, rest, largest: largest, sum: sum)
                 }
             }
         }
         .statCard()
     }
 
-    private func line(_ name: Text, _ usage: Usage, largest: Double, sum: Double) -> some View {
+    private func line(_ name: Text, code: String?, _ usage: Usage, largest: Double, sum: Double) -> some View {
         HStack(spacing: 12) {
-            name.lineLimit(1).frame(width: 170, alignment: .leading)
+            CountryIcon(code: code, size: 22)
+            name.lineLimit(1).frame(minWidth: 90, idealWidth: 140, maxWidth: 140, alignment: .leading)
             GeometryReader { geometry in
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(timeColor)
@@ -80,8 +81,8 @@ struct CountryCard: View {
             .frame(height: 10)
             Text(duration(usage.seconds)).monospacedDigit().frame(width: 92, alignment: .trailing)
             Text((usage.seconds / sum).formatted(.percent.precision(.fractionLength(0)).locale(french)))
-                .monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
-            Text(dataSize(usage.bytes)).monospacedDigit().foregroundStyle(.secondary).frame(width: 82, alignment: .trailing)
+                .monospacedDigit().foregroundStyle(Theme.dim).frame(width: 44, alignment: .trailing)
+            Text(dataSize(usage.bytes)).monospacedDigit().foregroundStyle(Theme.dim).frame(width: 82, alignment: .trailing)
         }
         .font(.callout)
         .accessibilityElement(children: .combine)
@@ -130,12 +131,12 @@ struct ReliabilityCard: View {
                     $0.1 == 1 ? String(localized: "\($0.0) (1 coupure)") : String(localized: "\($0.0) (\($0.1) coupures)")
                 } ?? String(localized: "Aucun"))
             }
-            Text("Coupures par jour, 30 derniers jours").font(.caption).foregroundStyle(.secondary)
+            Text("Coupures par jour, 30 derniers jours").font(.system(size: 12)).foregroundStyle(Theme.dim)
             Chart {
                 ForEach(days) { day in
                     if day.drops > 0 {
                         BarMark(x: .value("Jour", day.id, unit: .day), y: .value("Coupures", day.drops), width: .ratio(0.7))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Theme.exposed)
                             .cornerRadius(3)
                             .opacity(hovered.value == nil || statsCalendar.isDate(day.id, inSameDayAs: hovered.value!) ? 1 : 0.4)
                             .accessibilityLabel(day.id.formatted(Date.FormatStyle(locale: french).weekday(.wide).day().month(.wide)))
@@ -150,9 +151,9 @@ struct ReliabilityCard: View {
                                     overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(day.id.formatted(Date.FormatStyle(locale: french).weekday(.abbreviated).day().month(.abbreviated)))
-                                    .font(.caption.weight(.semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                 Text(day.drops > 1 ? "\(day.drops) coupures" : day.drops == 1 ? "1 coupure" : "Aucune coupure")
-                                    .font(.caption)
+                                    .font(.system(size: 12))
                             }
                             .padding(6)
                             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -177,7 +178,7 @@ struct ReliabilityCard: View {
             .frame(height: 110)
             .overlay {
                 if month == 0 {
-                    Text("Aucune coupure ces 30 derniers jours").font(.callout).foregroundStyle(.secondary)
+                    Text("Aucune coupure ces 30 derniers jours").font(.callout).foregroundStyle(Theme.dim)
                 }
             }
         }
@@ -186,7 +187,7 @@ struct ReliabilityCard: View {
 
     private func figure(_ title: LocalizedStringKey, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
             Text(value).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -216,13 +217,13 @@ struct UsageCalendar: View {
             HStack(alignment: .firstTextBaseline) {
                 Label("Quand le VPN est utilisé", systemImage: "calendar").font(.headline)
                 Spacer()
-                Text(caption).font(.caption).foregroundStyle(.secondary)
+                Text(caption).font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
             Grid(horizontalSpacing: 2, verticalSpacing: 2) {
                 ForEach(0..<7, id: \.self) { day in
                     GridRow {
                         Text(short[(day + 1) % 7].capitalized)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
                             .frame(width: 36, alignment: .leading)
                         ForEach(0..<24, id: \.self) { hour in
                             let seconds = cells[day][hour]
@@ -238,20 +239,20 @@ struct UsageCalendar: View {
                     Color.clear.frame(width: 36, height: 1)
                     ForEach(0..<24, id: \.self) { hour in
                         Text(hour % 3 == 0 ? "\(hour) h" : "")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(Theme.dim)
                             .fixedSize()
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Temps passé selon le jour et l'heure")
             HStack(spacing: 6) {
-                Text("Moins").font(.caption2).foregroundStyle(.secondary)
+                Text("Moins").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 ForEach([0.15, 0.4, 0.65, 1.0], id: \.self) { level in
                     RoundedRectangle(cornerRadius: 2).fill(timeColor.opacity(level)).frame(width: 12, height: 12)
                 }
-                Text("Plus").font(.caption2).foregroundStyle(.secondary)
+                Text("Plus").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }

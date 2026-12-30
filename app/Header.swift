@@ -172,12 +172,20 @@ struct HeaderBar: View {
 /// Statistiques et journal réunis
 struct ActivityPage: View {
     @ObservedObject var navigation: Navigation
+    @AppStorage("showCircuit") private var showCircuit = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            StatsPage()
-            Divider()
-            LogPage().frame(width: 376)
+        GeometryReader { space in
+            HStack(spacing: 12) {
+                StatsPage().frame(maxWidth: .infinity, maxHeight: .infinity)
+                LogPage {
+                    showCircuit = true
+                    navigation.page = .home
+                }
+                .frame(width: space.size.width < 1100 ? 300 : 376)
+                .padding(.bottom, 16)
+            }
+            .padding(.top, 12).padding(.horizontal, 14)
         }
     }
 }

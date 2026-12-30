@@ -150,12 +150,12 @@ struct ServerReportCard: View {
                 Spacer()
                 if !model.records.isEmpty || !model.switches.isEmpty {
                     Button("Remettre à zéro") { model.clearRecords() }
-                        .buttonStyle(.borderless).controlSize(.small)
+                        .buttonStyle(SoftStyle(height: 28))
                         .help("Oublier les temps de connexion, coupures et dates d'utilisation notés jusqu'ici")
                 }
             }
             Text("Temps de connexion : moyenne des 10 derniers changements. Coupures : sur les 7 derniers jours. Pertes : données perdues en route au dernier test de débit. Les serveurs lents à se connecter, qui coupent souvent ou perdent des données sont moins choisis.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                 GridRow {
@@ -167,14 +167,14 @@ struct ServerReportCard: View {
                     Text("Coupures")
                     Text("Utilisé")
                 }
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
                 Divider()
                 ForEach(shown) { row in
                     GridRow {
                         HStack(spacing: 6) {
                             if let reason = weakness(row.record, row.failure) {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Theme.exposed)
                                     .help(String(localized: "\(reason) : à retirer de la rotation ?"))
                                     .accessibilityLabel(reason)
                             }
@@ -197,7 +197,7 @@ struct ServerReportCard: View {
             }
             if rows.count > 12 {
                 Button(showAll.value ? "Afficher moins" : "Afficher les \(rows.count) serveurs") { showAll.value.toggle() }
-                    .buttonStyle(.borderless).controlSize(.small)
+                    .buttonStyle(SoftStyle(height: 28))
             }
         }
         .statCard()
