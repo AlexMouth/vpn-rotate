@@ -230,6 +230,31 @@ struct AppTests {
             check("rythme normal non pris pour une veille", OffReminder.sleepGap > 70)
         }
 
+        print("Blocage hors VPN")
+        do {
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            func ok(_ file: String, wanted: Bool = true, installed: Bool = true, paused: Bool = false) -> Bool? {
+                BlockState.item(wanted: wanted, installed: installed, paused: paused, state: BlockState(file: file), now: now).ok
+            }
+            check("relevé récent : bon ou mauvais", ok("ok 1799999940\n") == true && ok("ko 1799999940\n") == false)
+            check("relevé absent, ancien ou illisible : jamais « bon »", ok("") == nil && ok("ok 1799999000") == nil && ok("oui 1799999940") == nil)
+            check("réglage coupé : signalé", ok("ok 1799999940", wanted: false) == false)
+            check("VPN en pause ou arrêté : simple information", ok("ok 1799999940", paused: true) == nil && ok("", installed: false) == nil)
+        }
+
+        print("Comparaison des statistiques")
+        do {
+            let start = Date(timeIntervalSince1970: 1_800_000_000)
+            func entry(_ days: Double) -> HistoryEntry {
+                HistoryEntry(hour: start.addingTimeInterval(days * 86_400), server: "a", seconds: 60, received: 1, sent: 1)
+            }
+            check("période d'avant relevée en entier", Report.comparable([[entry(-1), entry(3)], [entry(0)]], from: start))
+            check("relevés commencés au milieu : pas de comparaison", !Report.comparable([[entry(5)]], from: start))
+            check("une des deux sources commencée plus tard", !Report.comparable([[entry(-9)], [entry(5)]], from: start))
+            check("source vide ignorée, aucune donnée refusée", Report.comparable([[entry(-1)], []], from: start) && !Report.comparable([[], []], from: start))
+            check("détail par heure trop récent", !Report.comparable([[entry(-9)]], from: start, hourlyStart: start.addingTimeInterval(3600)))
+        }
+
         print("Adresse IP")
         do {
             let reply = #"{"ip":"192.0.2.7","success":true,"city":"Zurich","country":"Switzerland","country_code":"CH","latitude":47.37,"longitude":8.54,"connection":{"asn":64500,"org":"Essai SA"}}"#

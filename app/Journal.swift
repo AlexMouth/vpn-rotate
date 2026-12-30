@@ -73,6 +73,10 @@ enum Journal {
         // « rotation arrêtée » : journaux écrits jusqu'à la version 2.6
         case "VPN arrêté", "rotation arrêtée": return String(localized: "VPN arrêté")
         case "installation terminée": return String(localized: "Réglages appliqués")
+        case "blocage hors VPN disparu, remis en place":
+            return String(localized: "Le blocage hors VPN avait disparu, il a été remis")
+        case "ÉCHEC : le pare-feu du Mac n'applique pas le blocage hors VPN":
+            return String(localized: "Le pare-feu du Mac n'applique pas le blocage hors VPN")
         case "fin de la pause, reprise du VPN": return String(localized: "Fin de la pause, le VPN reprend")
         case "changement reporté : appel ou téléchargement en cours":
             return String(localized: "Changement de serveur reporté : appel ou téléchargement en cours")

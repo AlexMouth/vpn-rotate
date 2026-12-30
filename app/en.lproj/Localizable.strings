@@ -69,7 +69,6 @@
 "Absent de cette copie de l'application." = "Missing from this copy of the app.";
 "Action annulée." = "Action cancelled.";
 "Actions automatiques : %@." = "Automatic actions: %@.";
-"Activé : rien ne sort si le tunnel tombe." = "On: nothing gets out if the tunnel drops.";
 "Activé dans les réglages : il agira quand le VPN tournera." = "On in settings: it will act when the VPN is running.";
 "Actuel" = "Current";
 "Adresse IP inchangée" = "IP address unchanged";
@@ -1015,3 +1014,9 @@
 "%lld %% de pertes" = "%lld%% loss";
 "Données perdues en route pendant le dernier test de débit" = "Data lost on the way during the last speed test";
 "Données perdues en route pendant le dernier test de débit. À partir de 2 %, les appels et les jeux peuvent sauter. Si tous les serveurs en perdent, cela vient plutôt de votre connexion." = "Data lost on the way during the last speed test. From 2%, calls and games may stutter. If every server loses some, your own connection is the likely cause.";
+"Vérifié dans le pare-feu du Mac : rien ne sort si le tunnel tombe." = "Checked in the Mac's firewall: nothing gets out if the tunnel drops.";
+"Levé pendant la pause : il reviendra avec le VPN." = "Lifted during the pause: it comes back with the VPN.";
+"Activé dans les réglages, mais pas encore vérifié dans le pare-feu du Mac." = "On in the settings, but not checked in the Mac's firewall yet.";
+"Activé dans les réglages, mais le pare-feu du Mac ne l'applique pas : votre vraie adresse peut sortir si le tunnel tombe." = "On in the settings, but the Mac's firewall is not applying it: your real address may get out if the tunnel drops.";
+"Le blocage hors VPN avait disparu, il a été remis" = "The block outside the VPN had vanished and was put back";
+"Le pare-feu du Mac n'applique pas le blocage hors VPN" = "The Mac's firewall is not applying the block outside the VPN";

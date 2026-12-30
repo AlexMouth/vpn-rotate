@@ -217,6 +217,21 @@ unstable() {
   [ "$(wc -l < "$DIR/drops")" -ge "$DROP_MAX" ]
 }
 
+# Vérifie chaque minute que le blocage hors VPN est toujours en place : une autre
+# app ou macOS peut vider les règles du pare-feu. S'il a disparu, il est remis.
+watch_killswitch() {
+  local iface=""
+  killswitch_enabled || return 0
+  # Changement de serveur en cours : rotate.sh s'en occupe
+  if pgrep -f "$H/rotate.sh" >/dev/null 2>&1; then return 0; fi
+  if read_tunnel "$SHARE/status" || read_tunnel "$SHARE/waiting"; then iface=$tun_iface; fi
+  if killswitch_works "$iface"; then note_killswitch ok; return 0; fi
+  # Adresses gardées d'abord : les DNS peuvent ne pas répondre
+  if SAVED_FIRST=1 killswitch_on "$iface"; then
+    echo "$(date '+%F %T') blocage hors VPN disparu, remis en place"
+  fi
+}
+
 # Vérifie chaque minute le tunnel en cours
 watch_tunnel() {
   local age
@@ -295,6 +310,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     exit 0
   fi
   record_stats
+  watch_killswitch
   watch_tunnel
   # Changement reporté puis report fini sans que l'application le lève (app quittée) :
   # le changement a lieu maintenant

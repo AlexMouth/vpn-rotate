@@ -24,6 +24,9 @@ dns() { tr '\n' ' ' < "$FAKE/net/$1.dnsservers" | sed 's/ $//'; }
 original() { same "$(dns Wi-Fi)" "" && same "$(dns 'USB LAN')" "9.9.9.9 1.1.1.1" && same "$(cat "$FAKE/net/USB LAN.searchdomains")" "maison.lan"; }
 tunnel() { same "$(dns Wi-Fi)" "$1" && same "$(dns 'USB LAN')" "$1"; }
 rotate() { "$H/rotate.sh" >> "$LOG" 2>&1; }
+# Le relevé de chaque minute
+watch() { "$H/stats.sh" >> "$LOG" 2>&1; }
+state() { grep -q "^$1 [0-9]*$" "$H/share/killswitch"; }
 
 # Trois serveurs ; $1 : DNS du deuxième (vide = aucun)
 setup() {
@@ -100,5 +103,35 @@ ok "arrêt : DNS d'origine remis" original
 setup "Blocage hors VPN"
 rotate; : > "$FAKE/pf"; rotate
 ok "jamais retiré pendant le changement" absent '-F all\|-X' "$FAKE/pf"
+ok "état réel noté pour l'app" state ok
+ok "règles du tunnel en place" grep -q '^pass out quick on utun9 ' "$FAKE/pf-rules"
+
+setup "Blocage hors VPN contrôlé chaque minute"
+rotate; : > "$FAKE/pf"; watch
+ok "en place : rien n'est réécrit" absent '-f -' "$FAKE/pf"
+ok "état noté" state ok
+rm "$FAKE/pf-rules"; watch
+ok "règles vidées : remises" grep -q '^block return out quick all' "$FAKE/pf-rules"
+ok "tunnel toujours autorisé" grep -q '^pass out quick on utun9 ' "$FAKE/pf-rules"
+ok "noté dans le journal" logged "blocage hors VPN disparu, remis en place"
+ok "état noté" state ok
+rm "$FAKE/pf-enabled"; watch
+ok "pare-feu coupé : rallumé" test -e "$FAKE/pf-enabled"
+rm "$FAKE/pf-rules"; touch "$FAKE/pf-refuse"; watch; watch
+ok "remise impossible : état noté" state ko
+ok "échec écrit une seule fois" same "$(grep -c 'ÉCHEC : blocage hors VPN' "$LOG")" 1
+rm "$FAKE/pf-refuse"; watch
+ok "de nouveau possible : remis" state ok
+touch "$FAKE/pf-foreign"; watch; watch
+ok "règles principales remplacées : état noté" state ko
+ok "échec écrit une seule fois" same "$(grep -c "ÉCHEC : le pare-feu du Mac" "$LOG")" 1
+"$H/control.sh" stop
+ok "arrêt : état effacé" test ! -e "$H/share/killswitch"
+ok "arrêt : règles retirées" test ! -e "$FAKE/pf-rules"
+
+setup "Blocage désactivé"
+echo off > "$H/etc/killswitch"; rotate; watch
+ok "aucune règle posée" test ! -e "$FAKE/pf-rules"
+ok "aucun état noté" test ! -e "$H/share/killswitch"
 
 exit "$failed"

@@ -348,6 +348,38 @@ start_resume() {
     launchctl kickstart system/local.vpnrotate >/dev/null 2>&1
 }
 
+# Vrai si pf applique vraiment le blocage : pare-feu actif, nos règles lues par
+# les règles principales, tout refusé par défaut et ce tunnel seul autorisé.
+killswitch_works() {
+  local iface="$1" rules
+  pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' || return 1
+  pfctl -s rules 2>/dev/null | grep -q '^anchor "com\.apple/\*"' || return 1
+  rules=$(pfctl -a "$PF_ANCHOR" -s rules 2>/dev/null) || return 1
+  grep -q '^block .*out quick all' <<< "$rules" || return 1
+  [ -z "$iface" ] || grep -q "^pass out quick on $iface " <<< "$rules"
+}
+
+# État réel du blocage, lu par l'application : note_killswitch ok|ko
+note_killswitch() {
+  { printf '%s %s\n' "$1" "$(date +%s)" > "$SHARE/killswitch.new" &&
+    chmod 644 "$SHARE/killswitch.new" &&
+    mv -f "$SHARE/killswitch.new" "$SHARE/killswitch"; } 2>/dev/null || true
+}
+
+# Contrôle le blocage et note le résultat. Un échec n'est écrit dans le journal
+# qu'une fois, jusqu'à ce que le blocage remarche ou que le VPN soit arrêté.
+verify_killswitch() {
+  if killswitch_works "$1"; then
+    note_killswitch ok
+    return 0
+  fi
+  if ! grep -q '^ko ' "$SHARE/killswitch" 2>/dev/null; then
+    echo "$(date '+%F %T') ÉCHEC : le pare-feu du Mac n'applique pas le blocage hors VPN"
+  fi
+  note_killswitch ko
+  return 1
+}
+
 # killswitch_on [interface du tunnel] [dossier des .conf]
 killswitch_on() {
   local iface="$1" dir="${2:-$DIR}" token="" saved="" boot
@@ -356,7 +388,10 @@ killswitch_on() {
     iface=""
   fi
   if ! endpoints "$dir" | pf_rules "$iface" | pfctl -q -a "$PF_ANCHOR" -f - 2>/dev/null; then
-    echo "$(date '+%F %T') ÉCHEC : blocage hors VPN impossible (pfctl)"
+    if ! grep -q '^ko ' "$SHARE/killswitch" 2>/dev/null; then
+      echo "$(date '+%F %T') ÉCHEC : blocage hors VPN impossible (pfctl)"
+    fi
+    note_killswitch ko
     return 1
   fi
   boot=$(boot_id)
@@ -370,10 +405,12 @@ killswitch_on() {
     chmod 600 "$H/pf-token"
     echo "$(date '+%F %T') blocage hors VPN activé"
   fi
+  verify_killswitch "$iface"
 }
 
 killswitch_off() {
   local token="" saved=""
+  rm -f "$SHARE/killswitch" "$SHARE/killswitch.new"
   pfctl -q -a "$PF_ANCHOR" -F all 2>/dev/null || true
   [ -f "$H/pf-token" ] || return 0
   { read -r token saved < "$H/pf-token"; } 2>/dev/null || true

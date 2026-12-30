@@ -22,6 +22,7 @@ extension Model {
     func refresh() {
         let fm = FileManager.default
         let share = sharePath
+        let before = session
         assign(\.installed, fm.fileExists(atPath: plistPath))
         assign(\.hasWireGuard, Bundle.main.resourcePath
             .map { fm.isExecutableFile(atPath: $0 + "/wireguard/bin/wg-quick") } == true)
@@ -77,6 +78,8 @@ extension Model {
             tunnel = WaitingTunnel(id: held[0], interface: held[1], since: Date(timeIntervalSince1970: epoch))
         }
         assign(\.waiting, tunnel)
+        // Une vérification des fuites ne vaut que pour la connexion où elle a été faite
+        if before != session { assign(\.leakReport, nil) }
         let pausePath = share + "/paused"
         assign(\.paused, fm.fileExists(atPath: pausePath) ? Pause(file: contents(pausePath)) : nil)
         // Le passage du Wi-Fi au câble est noté dans le journal, dont l'écriture amène ici

@@ -1,2 +1,14 @@
 #!/bin/bash
-echo "$*" >> "$FAKE/pf"; cat >/dev/null 2>&1 </dev/null
+# Faux pare-feu : garde les règles chargées dans $FAKE. $FAKE/pf-refuse : les règles
+# sont refusées ; $FAKE/pf-foreign : une autre app a remplacé les règles principales
+echo "$*" >> "$FAKE/pf"
+case "$*" in
+  *"-f -") rules=$(cat); [ ! -e "$FAKE/pf-refuse" ] || exit 1; printf '%s\n' "$rules" > "$FAKE/pf-rules" ;;
+  *"-F all") rm -f "$FAKE/pf-rules" ;;
+  *-E) : > "$FAKE/pf-enabled"; echo "Token : 42" >&2 ;;
+  *"-X "*) rm -f "$FAKE/pf-enabled" ;;
+  *"-s info") if [ -e "$FAKE/pf-enabled" ]; then echo "Status: Enabled for 0 days"; else echo "Status: Disabled"; fi ;;
+  "-a "*"-s rules") cat "$FAKE/pf-rules" 2>/dev/null ;;
+  "-s rules") [ -e "$FAKE/pf-foreign" ] || echo 'anchor "com.apple/*" all' ;;
+esac
+exit 0

@@ -174,6 +174,44 @@ struct LeakItem: Identifiable, Equatable {
     let ok: Bool?
 }
 
+/// Blocage hors VPN tel que le pare-feu l'applique vraiment, relevé chaque minute par stats.sh
+struct BlockState: Equatable {
+    let works: Bool
+    let date: Date
+
+    /// Au-delà, le relevé ne dit plus rien de l'état actuel
+    static let maxAge: TimeInterval = 180
+
+    /// Contenu du fichier « killswitch » : « ok 1767110000 » ou « ko 1767110000 »
+    init?(file: String) {
+        let parts = file.split(whereSeparator: \.isWhitespace)
+        guard parts.count == 2, parts[0] == "ok" || parts[0] == "ko", let epoch = TimeInterval(parts[1]) else { return nil }
+        works = parts[0] == "ok"
+        date = Date(timeIntervalSince1970: epoch)
+    }
+
+    /// `wanted` : réglage choisi. `state` : dernier relevé (nil : aucun)
+    static func item(wanted: Bool, installed: Bool, paused: Bool, state: BlockState?, now: Date = Date()) -> LeakItem {
+        let title = String(localized: "Blocage hors VPN")
+        guard installed else {
+            return LeakItem(title: title, detail: wanted ? String(localized: "Activé dans les réglages : il agira quand le VPN tournera.")
+                                : String(localized: "Désactivé dans les réglages."), ok: nil)
+        }
+        guard wanted else {
+            return LeakItem(title: title, detail: String(localized: "Désactivé : votre vraie adresse peut sortir si le tunnel tombe."), ok: false)
+        }
+        if paused {
+            return LeakItem(title: title, detail: String(localized: "Levé pendant la pause : il reviendra avec le VPN."), ok: nil)
+        }
+        guard let state, abs(now.timeIntervalSince(state.date)) <= maxAge else {
+            return LeakItem(title: title, detail: String(localized: "Activé dans les réglages, mais pas encore vérifié dans le pare-feu du Mac."), ok: nil)
+        }
+        return state.works
+            ? LeakItem(title: title, detail: String(localized: "Vérifié dans le pare-feu du Mac : rien ne sort si le tunnel tombe."), ok: true)
+            : LeakItem(title: title, detail: String(localized: "Activé dans les réglages, mais le pare-feu du Mac ne l'applique pas : votre vraie adresse peut sortir si le tunnel tombe."), ok: false)
+    }
+}
+
 struct LeakReport: Equatable {
     let date: Date
     let items: [LeakItem]
@@ -231,7 +269,7 @@ extension Model {
     func checkLeaks() async -> LeakReport {
         checkingLeaks = true
         defer { checkingLeaks = false }
-        let tunnel = tunnelInterface
+        let tunnel = tunnelInterface, change = session
         let connected = tunnel != nil && currentID != nil && paused == nil
         var items: [LeakItem] = []
 
@@ -282,16 +320,12 @@ extension Model {
                                   : String(localized: "Peut sortir par \(ipv6!), hors du tunnel."),
                               ok: connected ? v6ok : nil))
 
-        let blocking = (applied ?? library).killSwitch
-        items.append(LeakItem(title: String(localized: "Blocage hors VPN"),
-                              detail: !installed ? (blocking ? String(localized: "Activé dans les réglages : il agira quand le VPN tournera.")
-                                                             : String(localized: "Désactivé dans les réglages."))
-                                  : blocking ? String(localized: "Activé : rien ne sort si le tunnel tombe.")
-                                  : String(localized: "Désactivé : votre vraie adresse peut sortir si le tunnel tombe."),
-                              ok: installed ? blocking : nil))
+        items.append(BlockState.item(wanted: (applied ?? library).killSwitch, installed: installed, paused: paused != nil,
+                                     state: BlockState(file: contents(sharePath + "/killswitch"))))
 
         let report = LeakReport(date: Date(), items: items)
-        leakReport = report
+        // Serveur changé ou VPN arrêté pendant la vérification : elle ne vaut plus pour l'état actuel
+        if change == session { leakReport = report }
         return report
     }
 

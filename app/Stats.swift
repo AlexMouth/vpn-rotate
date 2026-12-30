@@ -180,6 +180,15 @@ struct Report {
     }
 }
 
+extension Report {
+    /// Vrai si les relevés couvrent toute la période d'avant, qui commence à `start`. Chaque source (VPN,
+    /// hors VPN) compte : si l'une a commencé plus tard, la comparaison annoncerait une fausse hausse.
+    static func comparable(_ sources: [[HistoryEntry]], from start: Date, hourlyStart: Date? = nil) -> Bool {
+        guard let covered = sources.compactMap({ $0.lazy.map(\.hour).min() }).max() else { return false }
+        return max(covered, hourlyStart ?? .distantPast) <= start
+    }
+}
+
 /// Unité d'un axe, choisie selon la plus grande valeur affichée
 private struct Scale {
     let divisor: Double
@@ -246,11 +255,13 @@ struct StatsPage: View {
     @StateObject private var coverage = Box(Coverage.all)
 
     /// Les heures correspondant au choix Tout, VPN ou Hors VPN
-    private var entries: [HistoryEntry] {
+    private var entries: [HistoryEntry] { sources.flatMap { $0 } }
+
+    private var sources: [[HistoryEntry]] {
         switch coverage.value {
-        case .all: model.history + model.offline
-        case .vpn: model.history
-        case .offline: model.offline
+        case .all: [model.history, model.offline]
+        case .vpn: [model.history]
+        case .offline: [model.offline]
         }
     }
 
@@ -270,8 +281,10 @@ struct StatsPage: View {
             let entries = entries
             let hourly = History.hourlyStart(entries)
             let report = Report(entries, period: period.value, offset: offset.value, hourlyStart: hourly)
-            // La période juste avant, pour comparer
-            let previous = Report(entries, period: period.value, offset: offset.value + 1, hourlyStart: hourly)
+            // La période juste avant, pour comparer (nil si elle n'a pas été relevée en entier)
+            let before = Report(entries, period: period.value, offset: offset.value + 1, hourlyStart: hourly)
+            let previous = Report.comparable(sources, from: before.buckets[0].start,
+                                             hourlyStart: period.value == .hour ? hourly : nil) ? before : nil
             let earliest = entries.lazy.map(\.hour).min()
             let names = serverNames
             ScrollView {
@@ -386,7 +399,7 @@ struct StatsPage: View {
     // MARK: Résumé
 
     /// Une phrase qui dit l'essentiel de la période affichée
-    private func summary(_ report: Report, _ previous: Report, names: [String: String]) -> some View {
+    private func summary(_ report: Report, _ previous: Report?, names: [String: String]) -> some View {
         let span = period.value.span
         var parts: [String] = []
         if report.total.isEmpty {
@@ -401,7 +414,7 @@ struct StatsPage: View {
                 sentence += String(localized: ", surtout en \(flag(code)) \(countryName(code))")
             }
             parts.append(sentence + ".")
-            if let change = change(Double(report.total.bytes), Double(previous.total.bytes)) {
+            if let change = change(report, previous, { Double($0.bytes) }) {
                 let percent = abs(change).formatted(.percent.precision(.fractionLength(0)).locale(french))
                 parts.append(abs(change) < 0.05
                     ? String(localized: "À peu près autant de données que les \(span) d'avant.")
@@ -430,8 +443,9 @@ struct StatsPage: View {
     }
 
     /// Écart avec la période d'avant (0,12 = 12 % de plus), s'il y a de quoi comparer
-    private func change(_ current: Double, _ before: Double) -> Double? {
-        before > 0 ? current / before - 1 : nil
+    private func change(_ report: Report, _ previous: Report?, _ value: (Usage) -> Double) -> Double? {
+        guard let previous, value(previous.total) > 0 else { return nil }
+        return value(report.total) / value(previous.total) - 1
     }
 
     // MARK: Calendrier
@@ -449,7 +463,7 @@ struct StatsPage: View {
 
     // MARK: Chiffres clés
 
-    private func tiles(_ report: Report, _ previous: Report) -> some View {
+    private func tiles(_ report: Report, _ previous: Report?) -> some View {
         let used = report.buckets.filter { !$0.usage.isEmpty }
         let count = Int64(max(1, used.count))
         let servers = report.servers.keys.filter { $0 != offlineID }.count
@@ -463,16 +477,16 @@ struct StatsPage: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
             tile("Réception", "arrow.down", dataSize(report.total.received),
                  String(localized: "Moyenne \(dataSize(report.total.received / count)) par \(period.value.unit)"), receivedColor,
-                 change: change(Double(report.total.received), Double(previous.total.received)))
+                 change: change(report, previous) { Double($0.received) })
             tile("Envoi", "arrow.up", dataSize(report.total.sent),
                  String(localized: "Moyenne \(dataSize(report.total.sent / count)) par \(period.value.unit)"), sentColor,
-                 change: change(Double(report.total.sent), Double(previous.total.sent)))
+                 change: change(report, previous) { Double($0.sent) })
             tile("Total", "arrow.up.arrow.down", dataSize(report.total.bytes), String(localized: "Réception + envoi"),
-                 change: change(Double(report.total.bytes), Double(previous.total.bytes)))
+                 change: change(report, previous) { Double($0.bytes) })
             peakTile(used, "Record de réception", \.received, receivedColor)
             peakTile(used, "Record d'envoi", \.sent, sentColor)
             tile(LocalizedStringKey(coverage.value.timeTitle), "clock", duration(report.total.seconds), timeDetail, timeColor,
-                 change: change(report.total.seconds, previous.total.seconds))
+                 change: change(report, previous) { $0.seconds })
         }
     }
 
