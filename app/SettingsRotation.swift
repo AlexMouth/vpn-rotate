@@ -71,6 +71,11 @@ extension SettingsPage {
                      "Un autre serveur, tiré au hasard à chaque fois.") { model.library.random = true }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if model.fastFirst {
+                Text("Pour l'instant, les serveurs rapides passent plus souvent : ce choix s'applique quand « Revenir plus souvent sur les serveurs rapides » est désactivé dans Débit des serveurs, ou quand l'app est fermée.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if model.library.random {
                 Toggle(isOn: $differentCountry) {
                     VStack(alignment: .leading, spacing: 2) {

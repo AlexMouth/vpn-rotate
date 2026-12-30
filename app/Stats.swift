@@ -15,15 +15,6 @@ func duration(_ seconds: Double) -> String {
     return seconds > 0 ? "< 1 min" : "0 min"
 }
 
-/// Couleur choisie séparément pour le mode clair et le mode sombre
-private func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-    Color(nsColor: NSColor(name: nil) { appearance in
-        let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                       blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    })
-}
-
 let receivedColor = Theme.accent
 let sentColor = Theme.dim
 /// Le vert du VPN connecté : tout le temps passé sur le VPN

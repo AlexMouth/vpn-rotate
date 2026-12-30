@@ -139,23 +139,14 @@ struct DashboardView: View {
 
     private func hoursText(_ seconds: Double) -> String { timeSpentText(seconds) }
 
-    /// Pays des serveurs de la liste, chacun une fois
-    private var serverCountries: [String] {
-        var seen = Set<String>()
-        return model.library.servers.compactMap { countryCode(in: $0.name) }.filter { seen.insert($0).inserted }
-    }
-
-    /// Cadre tous les pays des serveurs
-    private var serversRegion: MapRegion? {
-        MapRegion(countries: serverCountries)
-    }
-
     // MARK: Carte
 
     private var pinTitle: String {
         let city = model.ip?.city ?? String(localized: "Position")
         guard located else { return String(localized: "Position") }
         if model.state == .connected { return model.ip?.country.map(countryName) ?? city }
+        // En attente, l'adresse peut être celle du serveur : ce n'est pas forcément « vous »
+        if model.state == .waiting { return city }
         return String(localized: "Vous, à \(city)")
     }
 

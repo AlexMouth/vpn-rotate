@@ -139,6 +139,11 @@ extension Model {
         changeNow(id)
     }
 
+    /// Les serveurs rapides passent vraiment plus souvent : l'option est cochée et au moins deux débits sont connus
+    var fastFirst: Bool {
+        SmartRotation.preferFast && !library.single && library.selected.filter { speeds[$0.id]?.mbps != nil }.count >= 2
+    }
+
     /// Serveur suivant tiré au sort, chacun avec une chance proportionnelle à son débit,
     /// réduite s'il est lent à se connecter, coupe souvent ou perd des données,
     /// et si possible dans un autre pays que le serveur actuel (en ordre aléatoire).

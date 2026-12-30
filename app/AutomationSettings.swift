@@ -205,9 +205,14 @@ struct LeakCard: View {
             }
             Divider()
             Toggle(isOn: $auto) {
-                Text("Après chaque changement de serveur")
-                Text("Vérifie tout seul à chaque nouveau serveur et vous prévient seulement en cas de problème.")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Après chaque changement de serveur")
+                    Text("Vérifie tout seul à chaque nouveau serveur et vous prévient seulement en cas de problème.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .toggleStyle(.setting)
             if let report = model.leakReport {
                 Divider()
                 Label(report.problems == 0 ? "Aucune fuite détectée."

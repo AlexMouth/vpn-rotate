@@ -1183,3 +1183,4 @@
 "En couleur, orange, seulement quand votre vraie adresse est visible : VPN arrêté, en pause ou interrompu." = "Coloured, in orange, only when your real address is visible: VPN stopped, paused or interrupted.";
 "Entretien" = "Maintenance";
 "Rapides plus souvent" = "Fast ones more often";
+"Pour l'instant, les serveurs rapides passent plus souvent : ce choix s'applique quand « Revenir plus souvent sur les serveurs rapides » est désactivé dans Débit des serveurs, ou quand l'app est fermée." = "For now, fast servers come up more often: this choice applies when “Come back more often to fast servers” is turned off in Server speed, or when the app is closed.";

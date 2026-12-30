@@ -28,24 +28,6 @@ func countryName(_ code: String) -> String {
     french.localizedString(forRegionCode: code) ?? code
 }
 
-struct FlagBadge: View {
-    let name: String?
-    var size: CGFloat = 36
-
-    var body: some View {
-        ZStack {
-            Circle().fill(.quaternary)
-            if let code = name.flatMap(countryCode) {
-                Text(flag(code)).font(.system(size: size * 0.55))
-            } else {
-                Image(systemName: "globe").font(.system(size: size * 0.45)).foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
 extension View {
     /// Carte flottante posée sur la carte du monde
     func floatingCard() -> some View {
@@ -90,22 +72,6 @@ enum VPNState {
         case .noTunnel: String(localized: "Aucun tunnel actif")
         case .off: String(localized: "VPN arrêté")
         }
-    }
-}
-
-/// Pastille ronde : symbole blanc sur la couleur de l'état
-struct StatusIcon: View {
-    let state: VPNState
-    var size: CGFloat = 28
-
-    var body: some View {
-        Image(systemName: state.symbol)
-            .font(.system(size: size * 0.52, weight: .semibold))
-            .foregroundStyle(.white)
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: size, height: size)
-            .background(state.color.gradient, in: Circle())
-            .accessibilityHidden(true)
     }
 }
 

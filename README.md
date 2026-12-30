@@ -3,7 +3,7 @@
 Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les fichiers `.conf` de votre fournisseur) à intervalle régulier.
 
 - Import de vos fichiers `.conf` et choix des serveurs de la rotation
-- Favoris et pays : serveurs filtrés ou regroupés par pays, et rotation limitée en un clic aux favoris, à un continent ou à un pays (2 serveurs au minimum, puis changements à appliquer). Le pays vient du nom du serveur. Les favoris passent en premier dans les menus, sans changer l'ordre de la rotation
+- Page Serveurs : filtres qui se combinent (région et pays, type de serveur, fournisseur, temps de réponse, favoris, dans la rotation, listes), recherche, tri, et carte des serveurs trouvés. En un clic, la rotation est limitée aux serveurs trouvés ou aux favoris (2 serveurs au minimum, puis changements à appliquer), et les filtres peuvent être gardés comme liste. Le pays vient du nom du serveur, fichiers NordVPN compris (`fr1234.nordvpn.com`). Les favoris passent en premier dans les menus, sans changer l'ordre de la rotation
 - Mode « Serveur unique » : le VPN reste sur le serveur choisi, sans rotation, et s'y reconnecte si le tunnel tombe ou si le serveur ne répond plus
 - Recherche du serveur le plus rapide à répondre : l'application mesure le temps de réponse (ping) de chaque serveur, VPN arrêté. Ce n'est pas une mesure du débit, et certains serveurs ne répondent pas au ping alors qu'ils fonctionnent
 - Serveur qui ne répond plus, ou qui ne laisse plus passer Internet : détecté en quelques minutes, puis passage au suivant sans attendre la prochaine rotation. Si aucun ne répond (Internet coupé par exemple), le tunnel reste en place et le VPN reprend tout seul
@@ -11,7 +11,8 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Adresse vérifiée après chaque changement de serveur : si le nouveau serveur sort avec la même adresse IP que le précédent, l'application le signale (« Inchangée ») et envoie une notification
 - Passage du Wi-Fi au câble (et inversement) : le VPN suit la connexion principale du Mac, vérifiée chaque minute. « Câble » ou « Wi-Fi » s'affiche pour la connexion utilisée par le VPN
 - Pause de 5, 15 ou 60 minutes : le VPN est coupé puis reprend automatiquement, en général dans la minute qui suit la fin. Pendant la pause, et jusqu'à la reprise, votre vraie adresse est visible et le blocage hors VPN est levé
-- Carte du monde en plein écran : position actuelle et circuit des serveurs visités. Un panneau à gauche regroupe l'état, les commandes et le menu ; la liste des serveurs s'y affiche et la carte montre leurs pays. Réglages, journal et statistiques s'ouvrent par-dessus la carte. Cartes et commandes en Liquid Glass
+- Quatre pages : Carte, Serveurs, Activité et Réglages. L'état du VPN se voit partout : vert quand il est connecté, orange quand votre vraie adresse est visible. La carte du monde montre la position actuelle et le circuit des serveurs visités ; ⌘K ouvre la recherche d'un pays
+- Page Réglages : l'essentiel d'un côté, tout le reste rangé dans « Avancé », avec une recherche
 - Débit en direct, statistiques par serveur et hors VPN, avec export CSV. Le détail heure par heure couvre environ les 90 derniers jours enregistrés ; les jours plus anciens sont gardés sous forme de totaux par jour
 - Blocage hors VPN (kill switch, pare-feu pf de macOS) : rien ne sort en clair pendant un changement de serveur ou si le tunnel tombe (sauf pendant une pause). Les adresses des serveurs désignés par un nom sont gardées pour pouvoir se reconnecter. Contrôlé chaque minute dans le pare-feu et remis en place s'il a disparu
 - Notifications : serveur injoignable, aucun serveur qui répond, tunnel tombé, VPN rétabli, adresse IP inchangée, rappel quand le VPN est resté arrêté longtemps (2 h par défaut, réglable, jamais sur les Wi-Fi de confiance), et en option chaque changement de serveur (tant que l'application est ouverte)
@@ -30,7 +31,7 @@ Application macOS qui change automatiquement de serveur VPN (WireGuard, avec les
 - Apps choisies (dans les réglages) : la rotation attend la fermeture de certaines apps (au plus 12 heures), ou le VPN se met en pause tant qu'une app est ouverte (banque, impôts…) et reprend à sa fermeture, avec une notification
 - Nouveau serveur au réveil du Mac (activé par défaut) : après une veille d'au moins 1 heure (30 min à 8 h, au choix), l'application passe au serveur suivant dès que le réseau revient. Seulement en rotation
 - Courbe du débit et du temps de réponse dans le temps (carte Débit) : chaque mesure est gardée 120 jours, avec la moyenne et la tendance (mieux, moins bien ou stable) pour chaque serveur
-- Temps de changement (dans les statistiques) : durée de chaque changement de serveur, comparaison des 10 derniers avec ceux d'avant et moyenne par serveur
+- Temps de changement (dans la page Activité) : durée de chaque changement de serveur, comparaison des 10 derniers avec ceux d'avant et moyenne par serveur
 - Retrait de serveurs annulable pendant 5 minutes : le serveur revient à sa place, avec ses mesures
 - Résumé de la semaine (dans les notifications, activé par défaut) : le dimanche soir, données passées par le VPN, serveur le plus rapide et actions automatiques
 - Moins d'activité au repos : relevés espacés à 60 secondes en mode économie d'énergie, ou sans VPN quand aucune règle Wi-Fi n'est active

@@ -140,25 +140,25 @@ struct WelcomeView: View {
     private var buttons: some View {
         HStack {
             Button("Passer le guide") { finish() }
-                .buttonStyle(.link)
+                .buttonStyle(.plain).foregroundStyle(Theme.accent)
             Spacer()
             if step.value > 0 {
-                Button("Retour") { step.value -= 1 }
+                Button("Retour") { step.value -= 1 }.buttonStyle(SoftStyle())
             }
             switch step.value {
             case 0:
                 Button("Continuer") { step.value = 1 }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(SoftStyle(prominent: true)).keyboardShortcut(.defaultAction)
                     .disabled(model.library.servers.isEmpty)
             case 1:
                 Button("Continuer") { step.value = 2 }
-                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .buttonStyle(SoftStyle(prominent: true)).keyboardShortcut(.defaultAction)
             default:
                 Button(model.library.single ? "Se connecter" : "Démarrer la rotation") {
                     finish()
                     model.apply()
                 }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .buttonStyle(SoftStyle(prominent: true)).keyboardShortcut(.defaultAction)
                 .disabled(!model.canApply)
             }
         }

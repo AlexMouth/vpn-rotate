@@ -125,7 +125,7 @@ struct ServerListsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                IconBadge(symbol: "list.bullet.rectangle.fill", color: .indigo)
+                IconBadge(symbol: "list.bullet.rectangle.fill", color: Theme.action)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mes listes").font(.title3.weight(.semibold))
                     Text("Des groupes de serveurs à vous. Choisissez-en une pour faire tourner le VPN seulement sur ses serveurs.")
@@ -154,7 +154,7 @@ struct ServerListsSheet: View {
                 Text("Glissez les lignes pour changer l'ordre. Rien ne change dans la rotation avant « Utiliser ».")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("OK") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("OK") { dismiss() }.buttonStyle(SoftStyle(prominent: true)).keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }

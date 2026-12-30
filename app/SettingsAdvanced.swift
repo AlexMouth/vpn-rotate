@@ -133,7 +133,7 @@ extension SettingsPage {
         case .mode: return model.library.single ? String(localized: "Serveur unique") : String(localized: "Rotation")
         case .frequency: return "\(minutes.wrappedValue) min"
         case .order:
-            if !model.library.single && on(SmartRotation.fastKey) { return String(localized: "Rapides plus souvent") }
+            if model.fastFirst { return String(localized: "Rapides plus souvent") }
             return model.library.random ? String(localized: "Au hasard") : String(localized: "Dans l'ordre")
         case .schedule:
             guard on(NightSchedule.onKey, false) else { return String(localized: "Même rythme jour et nuit") }
